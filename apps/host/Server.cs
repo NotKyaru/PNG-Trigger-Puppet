@@ -163,7 +163,7 @@ static class Server
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
             foreach (var f in Directory.GetFiles(Storage.ActiveModelDir).Where(f => Path.GetFileName(f) == "model.json" || IsImage(f)))
                 zip.CreateEntryFromFile(f, Path.GetFileName(f), CompressionLevel.Optimal);
-        Send(s, "200 OK", "application/zip", ms.ToArray(), $"Content-Disposition: attachment; filename=\"{Storage.ActiveModel}.puppet\"\r\n");
+        Send(s, "200 OK", "application/zip", new ArraySegment<byte>(ms.GetBuffer(), 0, (int)ms.Length),$"Content-Disposition: attachment; filename=\"{Storage.ActiveModel}.puppet\"\r\n");
     }
 
     // ---------- writes ----------
@@ -266,7 +266,7 @@ static class Server
     {
         string? id = Field(body, "model");
         if (ReadModel(s, id) is not JsonNode model) return;
-        string name = (model["name"] is JsonValue n && n.TryGetValue(out string? nm) && !string.IsNullOrWhiteSpace(nm) ? nm : id!) + " copy";
+        string name = Storage.NameOf(model, id!) + " copy";
         if (name.Length > 80) name = name[^80..];
         model["name"] = name;
         string tmp = Path.Combine(Storage.ModelsDir, ".copy-" + Guid.NewGuid().ToString("N"));
@@ -329,7 +329,7 @@ static class Server
                 using (var es = modelEntry.Open()) es.CopyTo(ms);
                 model = Config.ParseOfFormat(ms.ToArray(), Storage.ModelFormat);
             }
-            string name = model["name"] is JsonValue n && n.TryGetValue(out string? nm) && !string.IsNullOrWhiteSpace(nm) ? nm : "Imported model";
+            string name = Storage.NameOf(model, "Imported model");
 
             Directory.CreateDirectory(tmp);
             foreach (var e in files) e.ExtractToFile(Path.Combine(tmp, e.Name)); // names are plain: no path tricks possible
@@ -342,14 +342,11 @@ static class Server
         finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
     }
 
-    // Write then swap, so a failed write never leaves a half-written file.
     static bool WriteFile(NetworkStream s, string file, byte[] body)
     {
-        string tmp = file + ".tmp";
         try
         {
-            File.WriteAllBytes(tmp, body);
-            if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+            Storage.WriteSafely(file, body);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -375,10 +372,13 @@ static class Server
     {
         Write(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\n");
         string? last = null;
+        var seen = (Stamp: -1L, Mic: -1, Version: -1);
         int idle = 0;
         while (true)
         {
-            string snap = Input.Snapshot(version);
+            var now = (Input.Stamp, Mic.Level, version);
+            string snap = now == seen ? last! : Input.Snapshot(now.version); // nothing happened: skip building the message
+            seen = now;
             if (snap != last) { Write(s, "data: " + snap + "\n\n"); last = snap; idle = 0; }
             else if (++idle > 250) { Write(s, ": ping\n\n"); idle = 0; } // detects closed clients
             Thread.Sleep(8);

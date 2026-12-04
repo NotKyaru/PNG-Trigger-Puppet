@@ -1,5 +1,6 @@
 using Xunit;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace PNGTriggerPuppet.Tests;
 
@@ -81,5 +82,24 @@ public class StorageTests : IDisposable
         Assert.True(Storage.ModelExists("m"));
         Assert.False(Storage.ModelExists("../m"));
         Assert.Equal(("m", "M"), Storage.Models().Single());
+    }
+
+    [Fact]
+    public void A_name_falls_back_when_missing_blank_or_not_text()
+    {
+        Assert.Equal("Meddy", Storage.NameOf(JsonNode.Parse("""{ "name": "Meddy" }"""), "x"));
+        Assert.Equal("x", Storage.NameOf(JsonNode.Parse("""{ "name": " " }"""), "x"));
+        Assert.Equal("x", Storage.NameOf(JsonNode.Parse("""{ "name": 5 }"""), "x"));
+        Assert.Equal("x", Storage.NameOf(null, "x"));
+    }
+
+    [Fact]
+    public void A_safe_write_replaces_the_file_and_leaves_no_temp_file()
+    {
+        string file = Path.Combine(dir, "a.json");
+        Storage.WriteSafely(file, [1]);
+        Storage.WriteSafely(file, [2, 3]);
+        Assert.Equal([2, 3], File.ReadAllBytes(file));
+        Assert.False(File.Exists(file + ".tmp"));
     }
 }

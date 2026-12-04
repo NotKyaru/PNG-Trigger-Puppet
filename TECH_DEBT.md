@@ -10,16 +10,14 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 | `apps/web/src/model/pngtuber.ts:108` | PNGTuber Plus wobble at different x/y speeds becomes the faster one | Imported models need per-axis speeds |
 | `apps/web/src/model/psd.ts:85` | A hidden PSD layer forgets which pose group it was in | A multi-pose PSD has hidden alternates per pose |
 
-## From the audit (AUDIT.md), not done
+## Open
 
-| # | Item | Why it waits |
-|---|---|---|
-| 9 | Textures at full size, no mipmaps (≈121 MB for MeddyV2) | Not approved for STEP 3; GPU gain not measured |
-| 10 | Host polling: `/events` serializes per client ≈64×/s, mic sends ≈20 msgs/s in silence, ≈40 µs per raw-input message | Not approved for STEP 3; small today (≈5 Mcycles/s per page) |
-| 11 | A key can stay "held" after a missed key-up (Win+L, Ctrl+Alt+Del) | Not reproduced |
-| 12 | Model-name reading exists 3 times (`Server.cs`, `Storage.cs`); `Activate` parses JSON by hand | Lean-up, no bug; fits STEP 4's split |
-| — | `host.log` never rotates; `settings.json` is written without temp-and-swap; import/export hold the file in memory twice | Small; fix if a log grows large or a save is lost |
-| — | The overlay seems to run two animation loops (289 callbacks/s for 144 draws), likely PixiJS's shared ticker | Measure after the frame cap |
+| Item | Why it waits |
+|---|---|
+| Textures load at full size, no mipmaps (≈121 MB of GPU memory for MeddyV2 in an 800×600 view) (audit #9) | Changes how the art looks when shrunk; needs a decision |
+| Each mouse or key message costs the app ≈130–160 Kcycles (≈35–40 µs), measured 2026-12-04. Reusing the raw-input buffer didn't help: the cost is the WinForms message dispatch. At 1000 Hz that's ≈4% of one core; at 8000 Hz ≈30% (audit #10) | Fix (raw input on its own thread with a bare message loop) when someone with a 1000+ Hz mouse sees the CPU |
+| The microphone level jitters in silence, so the live stream sends ≈20 messages/s while the mic is on (audit #10) | Pages decide "talking" from the exact level; rounding it changes behavior. Cheap as it is |
+| A key-up lost some other way than locking the PC (a UAC prompt, Ctrl+Alt+Del → Task Manager) leaves that key "held" until it's pressed again (audit #11) | Not reproduced; locking is handled |
 
 ## Dependencies
 
@@ -27,3 +25,15 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 |---|---|
 | TypeScript stays on 6.x (7.0 is out) | svelte-check supports TypeScript 5–6 only. 6.0 still gets security fixes |
 | `npm audit` and `dotnet list package --vulnerable`: clean on 2026-12-04 | — |
+
+## Cleared on 2026-12-04
+
+- The live stream rebuilt the same message ≈64 times a second per page; now only when input, the mic level or
+  the model changes. App idle: ≈5–7 → ≈2 Mcycles/s.
+- Locking the PC (Win+L) no longer leaves keys "held".
+- PixiJS's own pointer handling is off (the pages use DOM events); it ran an extra timer every display frame.
+  Measured gain: ≈1% of the overlay's CPU.
+- Model and profile names are read by one helper (`Storage.NameOf`) instead of three copies.
+- `settings.json` is written with temp-and-swap, like the model and profile files (`Storage.WriteSafely`).
+- `host.log` moves to `host.old.log` past 1 MB.
+- Export no longer copies the zip in memory a second time. (Import already held only one copy.)

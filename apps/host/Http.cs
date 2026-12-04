@@ -28,10 +28,9 @@ static class Http
 
     internal static void Fail(NetworkStream s, string status, string message) => Send(s, status, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(message));
 
-    internal static void Send(NetworkStream s, string status, string type = "text/plain", byte[]? body = null, string extraHeaders = "")
+    internal static void Send(NetworkStream s, string status, string type = "text/plain", ArraySegment<byte> body = default, string extraHeaders = "")
     {
-        body ??= [];
-        Write(s, $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\nCache-Control: no-cache\r\n{extraHeaders}Connection: close\r\n\r\n");
+        Write(s, $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Count}\r\nCache-Control: no-cache\r\n{extraHeaders}Connection: close\r\n\r\n");
         s.Write(body);
     }
 

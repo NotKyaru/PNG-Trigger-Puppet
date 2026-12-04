@@ -18,10 +18,19 @@ static class Input
     static int absX = -1, absY = -1;  // last absolute position, for absolute-mode mice (RDP, tablets)
     static TaskCompletionSource<int>? bindWaiter;
     static Sink? sink;
+    static long stamp; // bumped on every change, so the live stream only rebuilds its message when something happened
 
-    public static void Start() => sink = new Sink();
+    /** Changes whenever the snapshot may have changed. */
+    public static long Stamp => Interlocked.Read(ref stamp);
 
-    public static void SetKeyMap(Dictionary<int, List<string>> map) { lock (Gate) keyMap = map; }
+    public static void Start()
+    {
+        sink = new Sink();
+        // locking the PC (Win+L) swallows key-ups: forget what was held, or the model stays in that pose
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, _) => { lock (Gate) { Held.Clear(); stamp++; } };
+    }
+
+    public static void SetKeyMap(Dictionary<int, List<string>> map) { lock (Gate) { keyMap = map; stamp++; } }
 
     // Completes with the virtual-key code of the next key or button pressed.
     public static Task<int> NextPress()
@@ -65,6 +74,7 @@ static class Input
             nint d = buf + hdr;
             lock (Gate)
             {
+                stamp++;
                 if (type == 1) // RAWKEYBOARD: Flags @2, VKey @6
                 {
                     int vk = (ushort)Marshal.ReadInt16(d, 6);
