@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadModel, type Model } from '../../model/format';
-import { absorbPart, freeId, isWithin, removeDrawing, removeKey, removeSprite, moveKeys, renameSprite, rows, setKey, setParent } from './tree';
+import { absorbPart, freeFileName, freeId, isWithin, removeDrawing, removeKey, removeSprite, moveKeys, renameSprite, rows, setKey, setParent } from './tree';
 
 const model = (): Model => loadModel({
   format: 'png-trigger-puppet/model', version: 3, poses: ['idle'], states: [{ id: 'idle', pose: 'idle' }],
@@ -64,6 +64,14 @@ describe('sprite tree', () => {
     const m = model();
     expect(freeId(m, 'Hair Front.png')).toBe('hair-front');
     expect(freeId(m, 'head.png')).toBe('head-2');
+  });
+
+  it('gives an upload a file name no drawing uses, ignoring case', () => {
+    const m = model();
+    m.sprites[0].images[0].src = 'eye.png';
+    m.sprites[1].images[0].src = 'Eye-2.png';
+    expect(freeFileName(m, 'mouth.png')).toBe('mouth.png');
+    expect(freeFileName(m, 'EYE.png')).toBe('EYE-3.png');
   });
 });
 

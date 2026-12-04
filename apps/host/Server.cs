@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using static PNGTriggerPuppet.Http;
 
 namespace PNGTriggerPuppet;
 
@@ -46,13 +47,13 @@ static class Server
         }) { IsBackground = true }.Start();
     }
 
-    static bool IsLocal(string? hostOrOrigin, string prefix) =>
+    internal static bool IsLocal(string? hostOrOrigin, string prefix) =>
         hostOrOrigin == $"{prefix}localhost:{port}" || hostOrOrigin == $"{prefix}127.0.0.1:{port}";
 
-    static bool IsPlainName(string name) =>
+    internal static bool IsPlainName(string name) =>
         name.Length is > 0 and < 200 && !name.StartsWith('.') && name.All(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or ' ' or '(' or ')');
 
-    static bool IsImage(string name) => Storage.ImageTypes.Contains(Path.GetExtension(name).ToLowerInvariant());
+    internal static bool IsImage(string name) => Storage.ImageTypes.Contains(Path.GetExtension(name).ToLowerInvariant());
 
     static void Serve(TcpClient client)
     {
@@ -121,6 +122,7 @@ static class Server
             }
         }
         catch (IOException) { } // client went away
+        catch (Exception e) { Program.Log($"request failed: {e}"); } // one bad request must not end the app (and the OBS overlay)
     }
 
     // ---------- reads ----------
@@ -194,7 +196,7 @@ static class Server
 
     static void SaveProfile(NetworkStream s, byte[] body)
     {
-        Dictionary<int, string> keyMap;
+        Dictionary<int, List<string>> keyMap;
         (bool On, string? Device) mic;
         try
         {
@@ -367,7 +369,7 @@ static class Server
         SendJson(s, new { vk });
     }
 
-    // ---------- plumbing ----------
+    // ---------- live stream ----------
 
     static void Stream(NetworkStream s)
     {
@@ -382,49 +384,4 @@ static class Server
             Thread.Sleep(8);
         }
     }
-
-    static byte[]? ReadBody(NetworkStream s, long length)
-    {
-        var body = new byte[length];
-        for (int got = 0, n; got < length; got += n)
-            if ((n = s.Read(body, got, (int)length - got)) <= 0) return null;
-        return body;
-    }
-
-    static string? ReadLine(Stream s) // byte by byte, so an upload body after the headers isn't swallowed by a buffer
-    {
-        var sb = new StringBuilder();
-        int b;
-        while ((b = s.ReadByte()) != -1 && b != '\n')
-            if (b != '\r') sb.Append((char)b);
-        return b == -1 && sb.Length == 0 ? null : sb.ToString();
-    }
-
-    static void SendJson(NetworkStream s, object value) => Send(s, "200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(value));
-
-    static void Fail(NetworkStream s, string status, string message) => Send(s, status, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(message));
-
-    static void Send(NetworkStream s, string status, string type = "text/plain", byte[]? body = null, string extraHeaders = "")
-    {
-        body ??= [];
-        Write(s, $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\nCache-Control: no-cache\r\n{extraHeaders}Connection: close\r\n\r\n");
-        s.Write(body);
-    }
-
-    static void Write(NetworkStream s, string text) => s.Write(Encoding.UTF8.GetBytes(text));
-
-    static string Mime(string file) => Path.GetExtension(file).ToLowerInvariant() switch
-    {
-        ".html" => "text/html; charset=utf-8",
-        ".js" => "text/javascript",
-        ".css" => "text/css",
-        ".json" => "application/json",
-        ".svg" => "image/svg+xml",
-        ".png" => "image/png",
-        ".jpg" or ".jpeg" => "image/jpeg",
-        ".webp" => "image/webp",
-        ".gif" => "image/gif",
-        ".woff2" => "font/woff2",
-        _ => "application/octet-stream",
-    };
 }

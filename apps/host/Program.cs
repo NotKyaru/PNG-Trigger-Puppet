@@ -9,7 +9,7 @@ static class Program
     public const int Port = 8765;
     /** This build, as people see it ("1.0.0"): the csproj <Version>. */
     public static readonly string Version = Application.ProductVersion.Split('+')[0];
-    public static string DataDir { get; private set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PNGTriggerPuppet");
+    public static string DataDir { get; internal set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PNGTriggerPuppet");
     public static readonly string PanelUrl = $"http://localhost:{Port}/editor.html";
     public static readonly string OverlayUrl = $"http://localhost:{Port}/";
     public static Icon AppIcon { get; } = Tray.MakeIcon();
@@ -83,12 +83,16 @@ static class Program
 
     public static async void Quit()
     {
-        if (panel != null && await panel.HasUnsavedChangesAsync())
+        try
         {
-            ShowPanel();
-            var answer = MessageBox.Show(panel, "You have unsaved changes in the control panel. Quit anyway?", "PNG-Trigger Puppet", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (answer != DialogResult.Yes) return;
+            if (panel != null && await panel.HasUnsavedChangesAsync())
+            {
+                ShowPanel();
+                var answer = MessageBox.Show(panel, "You have unsaved changes in the control panel. Quit anyway?", "PNG-Trigger Puppet", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (answer != DialogResult.Yes) return;
+            }
         }
+        catch (Exception e) { Log("could not ask the panel about unsaved changes: " + e.Message); } // a crashed panel must not block Quit
         Application.Exit();
     }
 
@@ -99,7 +103,7 @@ static class Program
     public static void Log(string message)
     {
         try { File.AppendAllText(Path.Combine(DataDir, "host.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}"); }
-        catch (IOException) { } // logging must never take the app down
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // logging must never take the app down
     }
 
     static void Fail(Exception e)

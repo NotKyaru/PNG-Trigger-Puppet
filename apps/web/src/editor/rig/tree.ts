@@ -131,6 +131,15 @@ export function removeKey(state: State, id: string, t: number) {
   if (!Object.keys(state.keys!).length) delete state.keys;
 }
 
+/** A file name no drawing of the model uses yet ("eye.png", else "eye-2.png"…), so an upload never replaces another part's art. */
+export function freeFileName(model: Model, file: string) {
+  const taken = new Set(model.sprites.flatMap(s => s.images.map(i => i.src.toLowerCase()))); // Windows file names ignore case
+  const dot = file.lastIndexOf('.'), stem = dot > 0 ? file.slice(0, dot) : file, ext = dot > 0 ? file.slice(dot) : '';
+  let name = file;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem}-${n}${ext}`;
+  return name;
+}
+
 /** A sprite id from a file name that isn't taken yet. */
 export function freeId(model: Model, file: string) {
   const base = (file.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'sprite').slice(0, 36);

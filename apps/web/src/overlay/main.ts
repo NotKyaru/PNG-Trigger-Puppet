@@ -80,9 +80,16 @@ const withFake = (a: Input, b: Input): Input => ({
   mic: Math.max(a.mic ?? 0, b.mic ?? 0),
 });
 
+// At most 60 frames a second: a 144 Hz screen would otherwise draw 2.4x as often for the same motion (the engine
+// runs on elapsed time). The leftover time carries over, so a 144 Hz screen alternates 2 and 3 frames: 60 on average.
+const FRAME_MS = 1000 / 60;
+let lastFrame = -Infinity;
+
 function frame(now: number) {
   requestAnimationFrame(frame);
   if (!engine || !model || !rig) return;
+  if (now - lastFrame < FRAME_MS - 1) return; // -1 ms: on a 60 Hz screen every frame still draws
+  lastFrame = Math.max(lastFrame + FRAME_MS, now - FRAME_MS);
   const f = engine.update(now, fake ? withFake(input, fake) : input, forced, rig.view);
   rig.update(f);
   if (preview && f.state !== postedState) {

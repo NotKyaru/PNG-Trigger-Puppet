@@ -1,0 +1,50 @@
+# Checks every push and pull request: the pages (tests, type check, build, audit) on Linux,
+# the Windows host (build, tests, vulnerable packages) on Windows.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run check
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  host:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Build the pages (the host bakes them in)
+        working-directory: apps/web
+        run: npm ci && npm run build
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build apps/host -c Release
+      - run: dotnet test --project tests/host
+      - name: No vulnerable packages
+        shell: pwsh
+        run: |
+          $out = dotnet list apps/host package --vulnerable --include-transitive
+          $out
+          if ($out -match 'has the following vulnerable packages') { exit 1 }
