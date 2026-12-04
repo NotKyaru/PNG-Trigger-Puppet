@@ -1,0 +1,525 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { meddy } from '../test/meddy';
+import { loadModel, loadProfile, newSprite, type Key, type Model, type Profile, type Sprite } from '../model/format';
+import { apply, Engine, mul, sampleKeys, type Frame, type Input, type Mat } from './engine';
+
+const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+
+// Scripted input: hold/release/press actions and move the mouse, then step time forward.
+class Script {
+  input: Input = { x: 0, y: 0, held: [], n: {} };
+  now = 0;
+  constructor(public engine: Engine) {}
+  private set(patch: Partial<Input>) { this.input = { ...this.input, ...patch }; }
+  hold(a: string) { this.set({ held: [...this.input.held, a], n: { ...this.input.n, [a]: (this.input.n[a] ?? 0) + 1 } }); return this; }
+  release(a: string) { this.set({ held: this.input.held.filter(h => h !== a) }); return this; }
+  /** A click faster than one stream update: only the press counter moves. */
+  tap(a: string) { this.set({ n: { ...this.input.n, [a]: (this.input.n[a] ?? 0) + 1 } }); return this; }
+  move(dx: number, dy = 0) { this.set({ x: this.input.x + dx, y: this.input.y + dy }); return this; }
+  step(ms = 16, forced: string | null = null) { this.now += ms; return this.engine.update(this.now, this.input, forced); }
+  run(ms: number) { let f = this.step(0); for (let t = 0; t < ms; t += 16) f = this.step(16); return f; }
+}
+
+let model: Model, profile: Profile, s: Script;
+beforeEach(() => {
+  model = loadModel(meddy());
+  profile = loadProfile(read('../../../../profiles/default.json'));
+  s = new Script(new Engine(model, profile, () => 0.5));
+  s.step(); // first frame
+});
+
+describe('pose rules', () => {
+  it('starts idle', () => {
+    expect(s.step()).toMatchObject({ state: 'idle', pose: 'idle' });
+  });
+
+  it('aims while the aim action is held', () => {
+    s.hold('aim');
+    expect(s.step().pose).toBe('aim');
+    s.release('aim');
+    expect(s.step().pose).toBe('idle');
+  });
+
+  it('plays reload for its duration and it beats aiming', () => {
+    s.hold('aim').step();
+    s.tap('reload');
+    expect(s.step().state).toBe('reload');
+    expect(s.run(1400).state).toBe('reload');
+    expect(s.run(200).state).toBe('aim'); // done after 1500 ms, aim still held
+  });
+
+  it('pressing reload again while reloading does not restart it', () => {
+    s.tap('reload').step();
+    s.run(1000);
+    s.tap('reload');
+    expect(s.run(600).state).toBe('idle');
+  });
+
+  it('a click too quick to see as "held" still hip-fires, then lingers', () => {
+    s.tap('fire');
+    expect(s.step()).toMatchObject({ state: 'hipfire', pose: 'aim' });
+    expect(s.run(400).state).toBe('hipfire');
+    expect(s.run(200).state).toBe('idle'); // linger is 500 ms
+  });
+
+  it('custom states work without code: a crouch pose on its own action', () => {
+    model.poses.push('crouch');
+    model.sprites.push(newSprite('crouch', 'crouch.png', ['crouch']));
+    model.states.splice(1, 0, { id: 'crouch', pose: 'crouch', action: 'crouch', mode: 'hold', durationMs: 0, lingerMs: 0, recoil: false, bob: false, lean: 0.2 });
+    s.engine.setModel(model, profile);
+    s.hold('crouch');
+    expect(s.step().pose).toBe('crouch');
+    s.hold('aim');
+    expect(s.step().pose).toBe('crouch'); // listed above aim, so it wins
+  });
+
+  it('after a stream restart, the first counters are a baseline, not presses', () => {
+    s.engine.resetInput();
+    s.input = { ...s.input, n: { reload: 5, fire: 3 } }; // whatever the restarted host reports first
+    expect(s.step().state).toBe('idle');
+    expect(s.step().state).toBe('idle');
+    s.tap('reload');
+    expect(s.step().state).toBe('reload'); // real presses after that still count
+  });
+
+  it('shows a forced pose for the preview buttons', () => {
+    expect(s.step(16, 'reload').pose).toBe('reload');
+  });
+});
+
+describe('motion', () => {
+  it('fire kicks recoil, and keeps kicking at the fire rate while held', () => {
+    s.hold('fire');
+    let last = s.step().body.ty, kicks = 1;
+    for (let t = 0; t < 320; t += 16) { // 110 ms fire interval: shots at 0, 110, 220, 330
+      const ty = s.step().body.ty;
+      if (ty < last - 6) kicks++; // a kick jumps up far more than breathing moves in one frame
+      last = ty;
+    }
+    expect(kicks).toBe(3);
+  });
+
+  it('no recoil while reloading', () => {
+    s.tap('reload').step();
+    s.run(100);
+    const calm = s.step().body.ty;
+    s.hold('fire');
+    expect(s.step().body.ty).toBeGreaterThan(calm - 10);
+  });
+
+  it('leans with mouse movement while aiming, and drifts back', () => {
+    model.motion.smooth = 0; // the lean itself, not its smoothing
+    s = new Script(new Engine(model, profile, () => 0.5)); s.step();
+    s.hold('aim').step();
+    s.move(300);
+    const leaning = s.step().body;
+    expect(leaning.tx).toBeGreaterThan(20);
+    expect(leaning.rot).toBeGreaterThan(1);
+    expect(Math.abs(s.run(2000).body.tx)).toBeLessThan(1);
+  });
+
+  it('leans less when not aiming (idle lean 0.35 vs aim 1)', () => {
+    const idle = new Script(new Engine(model, profile, () => 0.5)); idle.step();
+    const aim = new Script(new Engine(model, profile, () => 0.5)); aim.hold('aim').step();
+    const idleTx = idle.move(300).step().body.tx, aimTx = aim.move(300).step().body.tx;
+    expect(idleTx / aimTx).toBeCloseTo(0.35, 2);
+  });
+});
+
+// A small rig: a body with a head, a tail and a few special sprites, on a 1000×1000 canvas, not mirrored.
+function rig(extra: Partial<Record<string, Partial<Sprite>>> = {}) {
+  const sp = (id: string, at: [number, number], more: Partial<Sprite> = {}): Sprite =>
+    ({ ...newSprite(id, id + '.png', ['idle', 'aim', 'reload']), at, ...more, ...extra[id] });
+  const m = loadModel({
+    format: 'png-trigger-puppet/model', version: 3, canvas: { w: 1000, h: 1000 }, poses: ['idle', 'aim', 'reload'],
+    sprites: [
+      sp('body', [400, 300]),
+      sp('head', [450, 150], { parent: 'body', lean: 0.5 }),
+      sp('hat', [470, 100], { parent: 'head' }),
+      sp('tail', [600, 500], { parent: 'body' }),
+      sp('flash', [700, 400], { show: ['aim'], while: 'fire' }),
+      sp('stickers', [420, 420], { toggle: 'stickers' }),
+      sp('sheet', [0, 0], { images: [0, 1, 2, 3].map(i => ({ src: `s${i}.png`, dx: 0, dy: 0 })), fps: 10 }),
+    ],
+    states: [
+      { id: 'reload', pose: 'reload', action: 'reload', mode: 'press', durationMs: 1500, bob: true, lean: 0.35 },
+      { id: 'aim', pose: 'aim', action: 'aim', mode: 'hold', recoil: true, lean: 1 },
+      { id: 'idle', pose: 'idle', lean: 0.35 },
+    ],
+  });
+  const e = new Engine(m, profile, () => 0.5);
+  e.setArt({ sizes: Object.fromEntries(m.sprites.map(s => [s.id, [100, 100]])) });
+  const script = new Script(e);
+  script.step();
+  return script;
+}
+/** Where a sprite's pivot (image center, 50,50) is drawn. */
+const pivot = (f: Frame, id: string) => apply(f.sprites[id].m, 50, 50);
+/** Inverse of a sprite's resting placement: turns its drawn matrix back into pure motion. */
+function invertRest(e: Engine, id: string): Mat {
+  const M = e.rest((e as unknown as { model: Model }).model.sprites.find(s => s.id === id)!);
+  const det = M[0] * M[3] - M[1] * M[2], a = M[3] / det, b = -M[1] / det, c = -M[2] / det, d = M[0] / det;
+  return [a, b, c, d, -(a * M[4] + c * M[5]), -(b * M[4] + d * M[5])];
+}
+const angle = (f: Frame, id: string) => Math.atan2(f.sprites[id].m[1], f.sprites[id].m[0]) * 180 / Math.PI;
+
+describe('sprites', () => {
+  it('draws each image at its place at rest', () => {
+    const r = rig({ tail: { rot: 90, origin: [0, 0] } });
+    const f = r.engine.update(r.now, r.input, null, 1, true); // still: no motion at all
+    expect(apply(f.sprites.body.m, 0, 0)).toEqual([400, 300]);
+    expect(apply(f.sprites.tail.m, 0, 0).map(Math.round)).toEqual([600, 500]); // rotates around its origin
+    expect(apply(f.sprites.tail.m, 10, 0).map(Math.round)).toEqual([600, 510]);
+  });
+
+  it('scales an image from its top-left corner, and its pivot with it', () => {
+    const r = rig({ tail: { scale: 2 }, head: { scale: 0.5, rot: 90 } });
+    const f = r.engine.update(r.now, r.input, null, 1, true);
+    expect(apply(f.sprites.tail.m, 0, 0)).toEqual([600, 500]);
+    expect(apply(f.sprites.tail.m, 100, 100)).toEqual([800, 700]); // a 100 px image covers 200 px
+    expect(pivot(f, 'tail')).toEqual([700, 600]);
+    // rotated around its (scaled) center: 450 + 25, 150 + 25
+    expect(pivot(f, 'head').map(Math.round)).toEqual([475, 175]);
+    expect(apply(f.sprites.head.m, 50, 100).map(Math.round)).toEqual([450, 175]);
+  });
+
+  it('children follow their parent; extra lean adds up down the tree', () => {
+    const r = rig();
+    r.hold('aim').step();
+    r.move(300);
+    const f = r.step();
+    const shift = (id: string, at: [number, number]) => pivot(f, id)[0] - (at[0] + 50);
+    expect(shift('body', [400, 300])).toBeGreaterThan(5); // whole model leans right
+    expect(shift('head', [450, 150])).toBeGreaterThan(shift('body', [400, 300]) + 5); // head leans extra
+    // the hat rides on the head: it moves exactly as the head's motion moves the point where it sits
+    const headMotion = mul(f.sprites.head.m, invertRest(r.engine, 'head'));
+    expect(pivot(f, 'hat').map(Math.round)).toEqual(apply(headMotion, 520, 150).map(Math.round));
+  });
+
+  it('follow-through trails behind, then settles where a rigid part is', () => {
+    const r = rig({ tail: { drag: 0.5 } });
+    r.hold('aim').step();
+    r.move(300);
+    const rigidX = (f: Frame) => pivot(f, 'body')[0] + 200; // the tail's pivot is 200 px right of the body's
+    let f = r.step();
+    expect(pivot(f, 'tail')[0]).toBeLessThan(rigidX(f) - 1); // still behind
+    f = r.run(3000);
+    expect(pivot(f, 'tail')[0]).toBeCloseTo(rigidX(f), 0);
+  });
+
+  it('tilt from trailing stays within its limit', () => {
+    const r = rig({ tail: { drag: 1, rotDrag: 50, rotLimit: 10 } });
+    r.hold('aim').step();
+    let most = 0;
+    for (let i = 0; i < 30; i++) { r.move(400); most = Math.max(most, Math.abs(angle(r.step(), 'tail') - angle(r.step(0), 'body'))); }
+    expect(most).toBeGreaterThan(5);
+    expect(most).toBeLessThanOrEqual(10.01);
+  });
+
+  it('moves the same at 30 and 144 frames per second', () => {
+    const at = (ms: number) => {
+      const r = rig({ tail: { drag: 0.6, spring: 0.5 } });
+      r.hold('aim').step(ms);
+      r.move(300);
+      let f = r.step(ms);
+      const end = r.now + 500;
+      while (r.now + ms < end) f = r.step(ms);
+      f = r.step(end - r.now); // both runs end at the same moment
+      return pivot(f, 'tail')[0] - pivot(f, 'body')[0];
+    };
+    expect(Math.abs(at(1000 / 30) - at(1000 / 144))).toBeLessThan(3);
+  });
+
+  it('shows sprites by pose, while an action is held, and by hotkey', () => {
+    const r = rig();
+    let f = r.step();
+    expect([f.sprites.body.visible, f.sprites.flash.visible, f.sprites.stickers.visible]).toEqual([true, false, true]);
+    r.hold('aim').step();
+    expect(r.step().sprites.flash.visible).toBe(false); // aim pose, but not firing
+    r.hold('fire');
+    expect(r.step().sprites.flash.visible).toBe(true);
+    r.tap('stickers');
+    expect(r.step().sprites.stickers.visible).toBe(false);
+    r.tap('stickers');
+    expect(r.step().sprites.stickers.visible).toBe(true);
+  });
+
+  it('a sprite can ignore the reload bounce', () => {
+    const r = rig({ tail: { ignoreBounce: true } });
+    r.tap('reload').step();
+    const ys = { body: [] as number[], tail: [] as number[] };
+    for (let i = 0; i < 40; i++) { const f = r.step(); ys.body.push(pivot(f, 'body')[1]); ys.tail.push(pivot(f, 'tail')[1]); }
+    const range = (a: number[]) => Math.max(...a) - Math.min(...a);
+    expect(range(ys.body)).toBeGreaterThan(5);
+    expect(range(ys.tail)).toBeLessThan(1);
+  });
+
+  it('mirrored models lean the art the other way (so the screen leans the same way)', () => {
+    const lean = (mirror: boolean) => {
+      const r = rig();
+      (r.engine as unknown as { model: Model }).model.mirror = mirror;
+      r.hold('aim').step();
+      r.move(300);
+      return pivot(r.step(), 'body')[0];
+    };
+    expect(lean(false)).toBeGreaterThan(450);
+    expect(lean(true)).toBeLessThan(450);
+  });
+
+  it('cycles through drawings at fps', () => {
+    const r = rig();
+    const frames = new Set<number>();
+    for (let i = 0; i < 30; i++) frames.add(r.step(16).sprites.sheet.frame);
+    expect([...frames].sort()).toEqual([0, 1, 2, 3]);
+    expect(r.step().sprites.body.frame).toBe(0);
+  });
+});
+
+describe('keyframes', () => {
+  const k = (t: number, x = 0, y = 0, rot = 0, a = 1): Key => ({ t, x, y, rot, a });
+
+  it('eases between keys and starts and ends at rest', () => {
+    const keys = [k(500, 100, 0, 10, 0)];
+    expect(sampleKeys(keys, 0, 1000)).toEqual(k(0));
+    expect(sampleKeys(keys, 500, 1000)).toEqual(k(500, 100, 0, 10, 0));
+    expect(sampleKeys(keys, 250, 1000).x).toBeCloseTo(50); // halfway, eased: still half
+    expect(sampleKeys(keys, 100, 1000).x).toBeLessThan(20); // eases in: slower than linear (20)
+    expect(sampleKeys(keys, 1000, 1000)).toEqual(k(1000));
+    expect(sampleKeys([k(0, 5), k(300, 5)], 900, 300).x).toBe(5); // keyed at both ends: holds
+  });
+
+  it('keeps moving through a key in the middle instead of stopping there', () => {
+    const keys = [k(500, 100), k(1000, 200)];
+    const speed = sampleKeys(keys, 510, 1000).x - sampleKeys(keys, 490, 1000).x;
+    expect(speed).toBeGreaterThan(2); // about 4 per 20 ms here; a stop at the key would be ~0
+    expect(sampleKeys([k(300, 0, 0, 0, 0), k(600, 0, 0, 0, 1)], 450, 900).a).toBeLessThanOrEqual(1);
+  });
+
+  it('never swings past a key: holds stay put and turns don\'t overshoot', () => {
+    const keys = [k(150), k(450, 0, 300), k(1000)]; // waits, drops, comes back to rest
+    for (let t = 0; t <= 1500; t += 10) {
+      const y = sampleKeys(keys, t, 1500).y;
+      expect(y).toBeGreaterThanOrEqual(-1e-9);
+      expect(y).toBeLessThanOrEqual(300 + 1e-9);
+    }
+    expect(sampleKeys(keys, 100, 1500).y).toBe(0);
+  });
+
+  it('a press state plays its animation from the press, then returns to rest', () => {
+    const r = rig();
+    const model = (r.engine as unknown as { model: Model }).model;
+    model.states[0].keys = { tail: [k(500, 0, 200, 0, 0.5)] };
+    const rest = pivot(r.step(), 'tail')[1] - pivot(r.step(0), 'body')[1];
+    r.run(1000); // nothing plays before the press
+    r.tap('reload');
+    let f = r.step(0);
+    for (let i = 0; i < 25; i++) f = r.step(20); // 500 ms in
+    expect(f.clip).toBeCloseTo(500, -1);
+    expect(pivot(f, 'tail')[1] - pivot(f, 'body')[1] - rest).toBeCloseTo(200, -1);
+    expect(f.sprites.tail.alpha).toBeCloseTo(0.5, 1);
+    f = r.run(1500);
+    expect(f.state).toBe('idle');
+    expect(f.sprites.tail.alpha).toBe(1);
+  });
+
+  it('the editor can show any moment while everything else holds still', () => {
+    const r = rig();
+    (r.engine as unknown as { model: Model }).model.states[0].keys = { tail: [k(400, 30, 0, 90)] };
+    const f = r.engine.update((r.now += 16), r.input, 'reload', 1, true, 400, 'reload');
+    expect(apply(f.sprites.body.m, 0, 0)).toEqual([400, 300]);
+    expect(pivot(f, 'tail').map(Math.round)).toEqual([680, 550]);
+    expect(Math.round(angle(f, 'tail'))).toBe(90);
+  });
+
+  it('keys switch drawings from that moment on, each drawing in its own place', () => {
+    const r = rig({ sheet: { fps: 0 } });
+    const m = (r.engine as unknown as { model: Model }).model;
+    m.sprites.find(x => x.id === 'sheet')!.images[2].dx = 10;
+    m.states[0].keys = { sheet: [{ ...k(200), img: 2 }, k(300, 0, 5), { ...k(600), img: 0 }] };
+    const at = (t: number) => r.engine.update((r.now += 16), r.input, 'reload', 1, true, t, 'reload').sprites.sheet;
+    expect(at(100).frame).toBe(0);
+    expect(at(200).frame).toBe(2);
+    expect(at(450).frame).toBe(2); // a key that switches nothing keeps the drawing before it
+    expect(at(700).frame).toBe(0);
+    expect(apply(at(250).m, 0, 0)[0] - apply(at(100).m, 0, 0)[0]).toBeCloseTo(10);
+  });
+
+  it('a pinned part swings without leaving its pivot', () => {
+    const r = rig({ tail: { drag: 0.8, rotDrag: 5, pin: true } });
+    r.hold('aim').step();
+    r.move(300);
+    const f = r.step();
+    const rigid = apply(mul(f.sprites.body.m, invertRest(r.engine, 'body')), 650, 550); // where a rigid tail's pivot is
+    expect(pivot(f, 'tail')[0]).toBeCloseTo(rigid[0], 3);
+    expect(Math.abs(angle(f, 'tail') - angle(f, 'body'))).toBeGreaterThan(1);
+  });
+});
+
+describe('shove', () => {
+  it('pushes springy parts off their place and they settle back; rigid parts stay', () => {
+    const r = rig({ tail: { drag: 0.6, spring: 0.4 } });
+    r.run(200);
+    const restTail = pivot(r.step(), 'tail'), restHead = pivot(r.step(0), 'head');
+    r.engine.shove(80, 0);
+    const f = r.step();
+    expect(pivot(f, 'tail')[0] - restTail[0]).toBeGreaterThan(40);
+    expect(pivot(f, 'head')[0]).toBeCloseTo(restHead[0], 0);
+    const later = r.run(4000);
+    expect(pivot(later, 'tail')[0]).toBeCloseTo(pivot(later, 'body')[0] + 200, 0);
+  });
+});
+
+describe('smoothness', () => {
+  it('motion.smooth makes the lean trail the mouse, then catch up', () => {
+    const lean = (smooth: number) => {
+      const r = rig();
+      (r.engine as unknown as { model: Model }).model.motion.smooth = smooth;
+      r.hold('aim').step();
+      r.move(300);
+      return [r.step().body.tx, r.run(400).body.tx];
+    };
+    const [sharp, sharpLater] = lean(0), [soft, softLater] = lean(0.15);
+    expect(soft).toBeLessThan(sharp * 0.3); // first frame: barely moved yet
+    expect(softLater).toBeGreaterThan(sharpLater * 0.6); // then it follows
+  });
+
+  it('the reload bob fades in instead of starting mid-bounce', () => {
+    const r = rig();
+    r.run(500);
+    const before = r.step().body.ty;
+    r.tap('reload');
+    const first = r.step().body.ty;
+    expect(Math.abs(first - before)).toBeLessThan(2);
+    let most = 0;
+    for (let i = 0; i < 40; i++) most = Math.max(most, Math.abs(r.step().body.ty - before));
+    expect(most).toBeGreaterThan(4); // and then it does bob
+  });
+});
+
+describe('editor still mode', () => {
+  it('starts the springs fresh when the test begins, so nothing jumps', () => {
+    const r = rig({ tail: { drag: 0.8, rotDrag: 5 } });
+    r.hold('aim').move(300);
+    for (let i = 0; i < 5; i++) r.engine.update((r.now += 16), r.input, null, 1, true); // editing: at rest
+    const f = r.step(); // first test frame: the body leans at once
+    expect(Math.abs(angle(f, 'tail') - angle(f, 'body'))).toBeLessThan(0.5);
+  });
+});
+
+describe('alive while idle', () => {
+  it('a blinking part closes its eyes for a moment every few seconds, then opens them', () => {
+    const r = rig({ sheet: { blink: true } }); // 4 drawings: open, closing, closing, shut
+    const seen: number[] = [];
+    for (let t = 0; t < 6000; t += 16) seen.push(r.step(16).sprites.sheet.frame);
+    const shut = seen.filter(f => f !== 0).length;
+    expect(shut).toBeGreaterThan(4); // one blink in these 6 s (the first comes after 1 to 4 s)...
+    expect(shut).toBeLessThan(13); // ...that lasts about 150 ms
+    expect(new Set(seen)).toEqual(new Set([0, 1, 2, 3])); // runs through the drawings and back
+    expect(seen.at(-1)).toBe(0);
+  });
+
+  it('an idle extra plays now and then, never over another action, then idle is back', () => {
+    const r = rig();
+    const model = (r.engine as unknown as { model: Model }).model;
+    model.states.splice(2, 0, { id: 'glance', pose: 'idle', mode: 'press', every: 5, durationMs: 1000, lingerMs: 0, recoil: false, bob: false, lean: 0.35 });
+    const states = (ms: number) => { const out = new Set<string | null>(); for (let t = 0; t < ms; t += 16) out.add(r.step(16).state); return out; };
+    expect(states(4500)).toEqual(new Set(['idle'])); // the wait is 3 to 7 s (5 s with this random)
+    expect(states(1000)).toContain('glance');
+    expect(states(2000)).toEqual(new Set(['glance', 'idle']));
+    r.hold('aim');
+    expect(states(8000)).toEqual(new Set(['aim'])); // it waits while aiming
+  });
+});
+
+describe('PNGTuber-style: microphone, eyes, costumes', () => {
+  it('talking parts show while the mic is above the threshold (and a moment after), quiet ones otherwise', () => {
+    const r = rig({ head: { talk: 'talking' }, hat: { talk: 'quiet' } });
+    const vis = () => { const f = r.step(16); return [f.sprites.head.visible, f.sprites.hat.visible, f.talking]; };
+    expect(vis()).toEqual([false, true, false]);
+    r.input = { ...r.input, mic: 80 }; // threshold 50
+    expect(vis()).toEqual([true, false, true]);
+    r.input = { ...r.input, mic: 20 };
+    expect(vis()).toEqual([true, false, true]); // still talking right after a word
+    r.run(300);
+    expect(vis()).toEqual([false, true, false]);
+  });
+
+  it('hops once when you start talking, if the model has a talk bounce', () => {
+    const r = rig();
+    (r.engine as unknown as { model: Model }).model.motion.talkBounce = 30;
+    r.run(200);
+    const rest = r.step(16).body.ty;
+    r.input = { ...r.input, mic: 90 };
+    let top = 0;
+    for (let t = 0; t < 250; t += 16) top = Math.min(top, r.step(16).body.ty - rest);
+    expect(top).toBeLessThan(-20); // about 30 px up at the top of the arc
+    r.run(400);
+    expect(Math.abs(r.step(16).body.ty - rest)).toBeLessThan(8); // down again (breathing aside), while still talking
+  });
+
+  it('open and closed eyes swap together when the model blinks', () => {
+    const r = rig({ head: { eyes: 'open' }, hat: { eyes: 'closed' } });
+    const seen = new Set<string>();
+    for (let t = 0; t < 6000; t += 16) { const f = r.step(16); seen.add(`${f.sprites.head.visible}${f.sprites.hat.visible}`); }
+    expect(seen).toEqual(new Set(['truefalse', 'falsetrue'])); // never both, never neither
+  });
+
+  it('a costume key switches the base pose until another costume key; actions still win while held', () => {
+    const r = rig();
+    const model = (r.engine as unknown as { model: Model }).model;
+    const costume = (id: string, pose: string) => ({ id, pose, action: id, mode: 'switch' as const, durationMs: 0, lingerMs: 0, recoil: false, bob: false, lean: 0.35 });
+    model.states.splice(model.states.length - 1, 0, costume('costume-2', 'reload'), costume('costume-1', 'idle'));
+    expect(r.step().pose).toBe('idle');
+    r.tap('costume-2');
+    expect(r.step().pose).toBe('reload');
+    expect(r.run(3000).pose).toBe('reload'); // it stays
+    r.hold('aim');
+    expect(r.step().pose).toBe('aim');
+    r.release('aim');
+    expect(r.step().pose).toBe('reload');
+    r.tap('costume-1');
+    expect(r.step().pose).toBe('idle');
+  });
+
+  it('an action can show its own pose in a costume', () => {
+    const r = rig();
+    const model = (r.engine as unknown as { model: Model }).model;
+    model.states.splice(model.states.length - 1, 0, { id: 'maid', pose: 'reload', action: 'maid', mode: 'switch', durationMs: 0, lingerMs: 0, recoil: false, bob: false, lean: 0.35 });
+    model.states.find(s => s.id === 'aim')!.costumes = { maid: 'idle' };
+    r.hold('aim');
+    expect(r.step().pose).toBe('aim');
+    r.tap('maid');
+    expect(r.step().pose).toBe('idle'); // aiming in the maid costume uses its pose
+    r.release('aim');
+    expect(r.run(100).pose).toBe('reload');
+  });
+});
+
+describe('swing on up/down movement', () => {
+  const hopTilt = (more: Partial<Sprite>) => {
+    const r = rig({ tail: { drag: 0.6, ...more } });
+    (r.engine as unknown as { model: Model }).model.motion.talkBounce = 30;
+    r.run(500);
+    r.input = { ...r.input, mic: 90 };
+    let most = 0;
+    for (let t = 0; t < 500; t += 16) { const f = r.step(16); most = Math.max(most, Math.abs(angle(f, 'tail') - angle(f, 'body'))); }
+    return most;
+  };
+  it('a part with up/down tilt swings on the talk hop; without it, it does not (opt-in)', () => {
+    expect(hopTilt({ rotDragY: 6, rotLimit: 30 })).toBeGreaterThan(3);
+    expect(hopTilt({})).toBeLessThan(0.5);
+  });
+});
+
+describe('key easing', () => {
+  const keys = (ease?: Key['ease']): Key[] => [{ t: 0, x: 0, y: 0, rot: 0, a: 1, ease }, { t: 1000, x: 100, y: 0, rot: 0, a: 1 }];
+  it('linear, in, out and step move differently to the next key; default stays smooth', () => {
+    expect(sampleKeys(keys('linear'), 250, 1000).x).toBeCloseTo(25);
+    expect(sampleKeys(keys('in'), 250, 1000).x).toBeLessThan(5);
+    expect(sampleKeys(keys('out'), 250, 1000).x).toBeGreaterThan(50);
+    expect(sampleKeys(keys('step'), 999, 1000).x).toBe(0);
+    expect(sampleKeys(keys(), 500, 1000).x).toBeCloseTo(50);
+    expect(sampleKeys(keys('linear'), 1000, 1000).x).toBe(100);
+  });
+});

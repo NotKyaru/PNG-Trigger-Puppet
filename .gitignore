@@ -1,0 +1,11 @@
+bin/
+obj/
+dist/
+*.user
+.vs/
+.backups/
+node_modules/
+/PNGTriggerPuppet.exe
+graphify-out/
+release/
+models/

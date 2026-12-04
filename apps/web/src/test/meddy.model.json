@@ -1,0 +1,840 @@
+{
+  "format": "png-trigger-puppet/model",
+  "version": 3,
+  "name": "Meddy rig test",
+  "mirror": true,
+  "poses": [
+    "idle",
+    "reload",
+    "aim"
+  ],
+  "sprites": [
+    {
+      "id": "skirt-shadow",
+      "images": [
+        {
+          "src": "idle-layer-4.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        667,
+        2412
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 0,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false,
+      "parent": "skirt"
+    },
+    {
+      "id": "body",
+      "images": [
+        {
+          "src": "idle-layer-5.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        229,
+        412
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 1,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false
+    },
+    {
+      "id": "tail",
+      "images": [
+        {
+          "src": "idle-layer-6.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        2320,
+        1700
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 2,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0.85,
+      "spring": 0.25,
+      "rotDrag": 3,
+      "rotLimit": 22,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 3,
+        "speed": 0.45
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false,
+      "origin": [
+        67,
+        1202
+      ]
+    },
+    {
+      "id": "lollipop",
+      "images": [
+        {
+          "src": "idle-layer-8.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        1608,
+        1166
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 3,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false
+    },
+    {
+      "id": "thigh-left",
+      "images": [
+        {
+          "src": "idle-layer-9.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        54,
+        2576
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 4,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false
+    },
+    {
+      "id": "thigh-right",
+      "images": [
+        {
+          "src": "idle-layer-10.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        1747,
+        2560
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 5,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false
+    },
+    {
+      "id": "hand-barrel",
+      "images": [
+        {
+          "src": "idle-layer-11.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        2251,
+        2744
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 6,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false,
+      "parent": "gun"
+    },
+    {
+      "id": "chest",
+      "images": [
+        {
+          "src": "idle-layer-12.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        896,
+        1568
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 7,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0.28,
+      "spring": 0.55,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0.25,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false,
+      "origin": [
+        600,
+        60
+      ]
+    },
+    {
+      "id": "hair-lock",
+      "images": [
+        {
+          "src": "idle-layer-13.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        1593,
+        1156
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 8,
+      "show": [
+        "reload",
+        "idle"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0.7,
+      "spring": 0.25,
+      "rotDrag": -3,
+      "rotLimit": 12,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 2,
+        "speed": 0.35
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": true,
+      "pin": true,
+      "origin": [
+        360,
+        20
+      ]
+    },
+    {
+      "id": "skirt",
+      "images": [
+        {
+          "src": "idle-layer-14.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        730,
+        2209
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 9,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0.35,
+      "spring": 0.25,
+      "rotDrag": -1.5,
+      "rotLimit": 4,
+      "squash": 0.15,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": true,
+      "origin": [
+        846,
+        230
+      ]
+    },
+    {
+      "id": "gun",
+      "images": [
+        {
+          "src": "idle-layer-15.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        254,
+        1284
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 10,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false,
+      "origin": [
+        1076,
+        1216
+      ]
+    },
+    {
+      "id": "mag",
+      "images": [
+        {
+          "src": "idle-layer-16.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        1065,
+        2306
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 11,
+      "show": [
+        "reload",
+        "idle"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0.12,
+      "spring": 0.2,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false,
+      "parent": "gun"
+    },
+    {
+      "id": "forearm",
+      "images": [
+        {
+          "src": "idle-layer-17.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        385,
+        2059
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 12,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false,
+      "origin": [
+        30,
+        205
+      ]
+    },
+    {
+      "id": "hand-grip",
+      "images": [
+        {
+          "src": "idle-layer-18.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        956,
+        2264
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 13,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false,
+      "parent": "forearm"
+    },
+    {
+      "id": "chain",
+      "images": [
+        {
+          "src": "idle-layer-19.png",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        1471,
+        1624
+      ],
+      "rot": 0,
+      "scale": 1,
+      "z": 14,
+      "show": [
+        "idle",
+        "reload"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0.6,
+      "spring": 0.3,
+      "rotDrag": -2.5,
+      "rotLimit": 7,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0.8,
+        "speed": 0.4
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": true,
+      "origin": [
+        22,
+        4
+      ]
+    },
+    {
+      "id": "aim-sketch",
+      "images": [
+        {
+          "src": "N_Aiming.jpg",
+          "dx": 0,
+          "dy": 0
+        }
+      ],
+      "at": [
+        0,
+        0
+      ],
+      "rot": 0,
+      "scale": 2.0941,
+      "z": 15,
+      "show": [
+        "aim"
+      ],
+      "mask": false,
+      "fps": 0,
+      "blink": false,
+      "drag": 0,
+      "spring": 0,
+      "rotDrag": 0,
+      "rotLimit": 30,
+      "squash": 0,
+      "wobble": {
+        "x": 0,
+        "y": 0,
+        "rot": 0,
+        "speed": 1
+      },
+      "lean": 0,
+      "recoil": 0,
+      "ignoreBounce": false,
+      "pin": false
+    }
+  ],
+  "states": [
+    {
+      "id": "reload",
+      "pose": "reload",
+      "action": "reload",
+      "mode": "press",
+      "durationMs": 1500,
+      "lingerMs": 0,
+      "recoil": false,
+      "bob": true,
+      "lean": 0.35,
+      "keys": {
+        "gun": [
+          {
+            "t": 0,
+            "x": 0,
+            "y": 0,
+            "rot": 0,
+            "a": 1
+          },
+          {
+            "t": 220,
+            "x": 0,
+            "y": -12,
+            "rot": -2.5,
+            "a": 1
+          },
+          {
+            "t": 900,
+            "x": 0,
+            "y": -8,
+            "rot": -2,
+            "a": 1
+          },
+          {
+            "t": 1060,
+            "x": 0,
+            "y": 4,
+            "rot": 0.8,
+            "a": 1
+          },
+          {
+            "t": 1250,
+            "x": 0,
+            "y": -16,
+            "rot": -2.8,
+            "a": 1
+          }
+        ],
+        "mag": [
+          {
+            "t": 150,
+            "x": 0,
+            "y": 0,
+            "rot": 0,
+            "a": 1
+          },
+          {
+            "t": 450,
+            "x": -15,
+            "y": 300,
+            "rot": 0,
+            "a": 0
+          },
+          {
+            "t": 650,
+            "x": 0,
+            "y": 330,
+            "rot": 0,
+            "a": 0
+          },
+          {
+            "t": 780,
+            "x": 0,
+            "y": 240,
+            "rot": 0,
+            "a": 1
+          },
+          {
+            "t": 1020,
+            "x": 0,
+            "y": 0,
+            "rot": 0,
+            "a": 1
+          }
+        ],
+        "forearm": [
+          {
+            "t": 0,
+            "x": 0,
+            "y": 0,
+            "rot": 0,
+            "a": 1
+          },
+          {
+            "t": 300,
+            "x": 0,
+            "y": 3,
+            "rot": 4,
+            "a": 1
+          },
+          {
+            "t": 520,
+            "x": 0,
+            "y": 10,
+            "rot": 9,
+            "a": 1
+          },
+          {
+            "t": 780,
+            "x": 0,
+            "y": 8,
+            "rot": 7.5,
+            "a": 1
+          },
+          {
+            "t": 1040,
+            "x": 0,
+            "y": 0,
+            "rot": 0.5,
+            "a": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "aim",
+      "pose": "aim",
+      "action": "aim",
+      "mode": "hold",
+      "durationMs": 0,
+      "lingerMs": 0,
+      "recoil": true,
+      "bob": false,
+      "lean": 1
+    },
+    {
+      "id": "hipfire",
+      "pose": "aim",
+      "action": "fire",
+      "mode": "hold",
+      "durationMs": 0,
+      "lingerMs": 500,
+      "recoil": true,
+      "bob": false,
+      "lean": 1
+    },
+    {
+      "id": "idle",
+      "pose": "idle",
+      "mode": "hold",
+      "durationMs": 0,
+      "lingerMs": 0,
+      "recoil": false,
+      "bob": false,
+      "lean": 0.35
+    }
+  ],
+  "motion": {
+    "aimReturn": 4,
+    "smooth": 0.12,
+    "talkBounce": 25,
+    "lean": {
+      "x": 40,
+      "y": 25,
+      "rot": 3
+    }
+  },
+  "canvas": {
+    "w": 3181,
+    "h": 4189
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "format": "png-trigger-puppet/profile",
+  "version": 1,
+  "name": "Default",
+  "keys": { "reload": 82, "aim": 2, "fire": 1 },
+  "mouseSens": 0.003,
+  "fireIntervalMs": 110
+}

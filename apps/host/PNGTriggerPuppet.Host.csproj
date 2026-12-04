@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PNGTriggerPuppet</AssemblyName>
+    <RootNamespace>PNGTriggerPuppet</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>PNG-Trigger Puppet</Product>
+    <AssemblyTitle>PNG-Trigger Puppet</AssemblyTitle>
+    <Company>PNG-Trigger Puppet</Company>
+    <Description>PNG-Trigger Puppet: an animated PNG model for streamers</Description>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The web pages and default profile are baked into the .exe, so it ships as one file. -->
+    <EmbeddedResource Include="..\web\dist\*" LogicalName="web/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\profiles\default.json" LogicalName="profile/default.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- don't ship the package's API docs (.xml) next to the .exe -->
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+
+  <Target Name="CheckWebBuild" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('..\web\dist\index.html')" Text="Build the pages first: cd apps/web; npm install; npm run build (or run build.ps1)" />
+  </Target>
+
+  <!-- The WebView2 package always references its WPF control; this is a WinForms app, and that reference causes a WindowsBase conflict warning. -->
+  <Target Name="DropWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

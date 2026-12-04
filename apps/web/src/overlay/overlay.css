@@ -1,0 +1,5 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+#rig { position: fixed; inset: 0; }
+#rig canvas { display: block; }
+#msg { position: fixed; left: 8px; top: 8px; margin: 0; font: 13px/1.4 ui-monospace, Consolas, monospace; color: #ffd1c4; background: #000c; padding: 6px 10px; border-radius: 4px; white-space: pre-wrap; max-width: calc(100% - 40px); }
+#msg.debug { color: #0f0; }

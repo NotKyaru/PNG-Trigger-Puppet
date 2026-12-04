@@ -1,0 +1,160 @@
+<script lang="ts">
+  // The simple Edit model screen: click a part on the model and a card asks what it is in plain choices
+  // (how it moves, when it shows, front or back). The parts list shows every part with an eye per pose.
+  // Moving, rotating, animating and the fine physics live in Advanced (the Rig editor).
+  import { app, problems, setAdvanced } from '../store.svelte';
+  import type { Input } from '../../engine/engine';
+  import type { Sprite } from '../../model/format';
+  import RigCanvas from '../rig/RigCanvas.svelte';
+  import { rows } from '../rig/tree';
+  import { applyPreset, detectPreset, maxAmount, PRESETS, type PresetName } from '../rig/presets';
+  import { MOVES, SHOWS, typeIcon, typeLabel } from './types';
+  import Choice from './Choice.svelte';
+  import Tip from './Tip.svelte';
+  import TryIt from './TryIt.svelte';
+  import { pickOf, setShowWhen, showWhen, toFront } from './words';
+
+  const STRENGTH = { gentle: 0.5, normal: 1, strong: 1.5 };
+
+  let pose = $state(app.model?.poses.includes(app.live.pose) ? app.live.pose : app.model?.poses[0] ?? '');
+  let trying = $state(false);
+  let live = $state(false);
+  let placing = $state(false);
+  let shakes = $state(0);
+  let fake = $state<Input>({ x: 0, y: 0, held: [], n: {} });
+  let partBox = $state<{ l: number; t: number; r: number; b: number } | null>(null);
+  let width = $state(0), height = $state(0);
+
+  // the part's card sits beside the part (right, else left); with no room, it docks on the right
+  const CARD_W = 330, PARTS_RIGHT = 292;
+  const cardAt = $derived.by(() => {
+    if (!partBox || !width || height < 600) return ''; // short window (small laptop): docked, full height
+    let x = partBox.r + 24;
+    if (x + CARD_W > width - 16) x = partBox.l - 24 - CARD_W;
+    if (x < PARTS_RIGHT) return '';
+    const top = Math.round(Math.max(80, Math.min(partBox.t - 40, height - 520))); // room for the whole card
+    return `left: ${Math.round(x)}px; right: auto; top: ${top}px; bottom: auto; max-height: ${height - top - 90}px`;
+  });
+
+  const model = $derived(app.model!);
+  const list = $derived(rows(model));
+  const s = $derived(model.sprites.find(x => x.id === app.sprite));
+  const preset = $derived(s ? detectPreset(s) : null);
+  const when = $derived(s ? showWhen(s) : 'always');
+
+  const toggleShow = (x: Sprite) => (x.show = x.show.includes(pose) ? x.show.filter(p => p !== pose) : [...x.show, pose]);
+  function setMove(name: PresetName) {
+    if (s) applyPreset(s, name, Math.min(preset && preset.name !== 'none' ? preset.amount : 1, maxAmount(name)));
+  }
+  function startTrying(on: boolean) {
+    trying = on;
+    placing = false;
+    fake = { x: 0, y: 0, held: [], n: {} };
+  }
+</script>
+
+<div class="simple edit-simple" bind:clientWidth={width} bind:clientHeight={height}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="edit-canvas" onpointerup={() => (placing = false)}>
+    <RigCanvas {pose} testing={trying} {live} bind:fake tool={placing ? 'pivot' : 'select'} handles={false} speed={1} {shakes} clip="" time={0} animate={false} bind:partBox />
+  </div>
+
+  {#if !trying}
+  <div class="pose-pill float" role="group" aria-label="Pose to edit">
+    <span class="tryit-label">Pose</span>
+    {#each model.poses as p (p)}
+      <button class="pill" aria-pressed={p === pose} onclick={() => (pose = p)}>{p}</button>
+    {/each}
+  </div>
+  {/if}
+
+  {#if !trying}
+    <aside class="parts float" aria-label="Parts">
+      <h3>Parts <small class="dim">in "{pose}"</small></h3>
+      <div class="part-rows">
+        {#each list as { sprite: x, depth } (x.id)}
+          <div class="part-row" class:on={x.id === app.sprite} class:hidden={!x.show.includes(pose)}>
+            <button class="part-pick" style="padding-left: {8 + depth * 12}px" onclick={() => (app.sprite = x.id)}>
+              <span class="part-icon"><svg viewBox="0 0 24 24" aria-hidden="true">{@html typeIcon(x)}</svg></span>
+              <span class="part-name"><b>{x.id}</b><small>{typeLabel(x)}</small></span>
+            </button>
+            <button class="eye" aria-pressed={x.show.includes(pose)} aria-label="Show {x.id} in {pose}" title={x.show.includes(pose) ? `Shown in "${pose}": click to hide it in this pose` : `Hidden in "${pose}": click to show it`} onclick={() => toggleShow(x)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="3" />{#if !x.show.includes(pose)}<line x1="4" y1="20" x2="20" y2="4" />{/if}</svg>
+            </button>
+          </div>
+        {/each}
+      </div>
+    </aside>
+  {/if}
+
+  {#if s && !trying}
+    <aside class="part-card float" style={cardAt} aria-label="Part {s.id}">
+      <button class="close" aria-label="Close" onclick={() => (app.sprite = '')}>✕</button>
+      <h3>{s.id}</h3>
+
+      <h4>How does it move?</h4>
+      <div class="type-grid">
+        {#each MOVES as m (m.id)}
+          <button class="type" class:on={preset?.name === m.id} aria-pressed={preset?.name === m.id} title={PRESETS[m.id].hint} onclick={() => setMove(m.id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{@html m.icon}</svg><span>{m.label}</span>
+          </button>
+        {/each}
+      </div>
+      {#if !preset}
+        <p class="note">Fine-tuned in Advanced. Picking one here starts it over.</p>
+      {:else if preset.name !== 'none'}
+        <p class="note">{PRESETS[preset.name].hint}.</p>
+        <Choice label="How much it moves" value={pickOf(STRENGTH, preset.amount, 0.03)} onpick={v => applyPreset(s, preset.name, Math.min(STRENGTH[v], maxAmount(preset.name)))}
+          options={[{ id: 'gentle', label: 'Gentle' }, { id: 'normal', label: 'Normal' }, { id: 'strong', label: 'Strong' }]} />
+        <div class="row-buttons">
+          <button class:on={placing} aria-pressed={placing} onclick={() => (placing = !placing)}>{placing ? 'Now click where it hangs from' : 'Set where it hangs from'}</button>
+          {#if s.origin}<button onclick={() => delete s.origin} title="Back to the middle of the part">Middle</button>{/if}
+        </div>
+      {/if}
+
+      <h4>When does it show?</h4>
+      <div class="type-grid">
+        {#each SHOWS as o (o.id)}
+          <button class="type" class:on={when === o.id} aria-pressed={when === o.id} title={o.hint} onclick={() => setShowWhen(s, o.id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{@html o.icon}</svg><span>{o.label}</span>
+          </button>
+        {/each}
+      </div>
+      {#if when === 'other'}<p class="note">A mix set up in Advanced. Picking one here replaces it.</p>
+      {:else}<p class="note">{SHOWS.find(o => o.id === when)?.hint}.</p>{/if}
+
+      <h4>Front or back</h4>
+      <div class="row-buttons">
+        <button onclick={() => toFront(model, s.id, true)}>Bring to front</button>
+        <button onclick={() => toFront(model, s.id, false)}>Send to back</button>
+      </div>
+    </aside>
+  {/if}
+
+  {#if problems().length}
+    <div class="problems-card float" role="alert">
+      <b>Can't save yet:</b>
+      <ul>{#each problems() as p (p)}<li>{p}</li>{/each}</ul>
+      <button onclick={() => setAdvanced(true)}>Open Advanced to fix it</button>
+    </div>
+  {/if}
+
+  {#if trying}
+    <TryIt bind:input={fake}>
+      <label class="check-inline"><input type="checkbox" bind:checked={live} /> My keyboard</label>
+      <button class="pill" onclick={() => startTrying(false)}>Done</button>
+    </TryIt>
+  {:else}
+    <div class="tryit float" role="group" aria-label="Test">
+      <button class="pill" onclick={() => shakes++} title="Jolt the model to see hair and tails swing">Shake it</button>
+      <button class="pill cta" onclick={() => startTrying(true)}>Try it ▸</button>
+    </div>
+  {/if}
+
+  {#if !s && !trying}
+    <Tip id="edit" place="tip-edit">
+      <b>Click a part of the model</b> to say what it is: hair and tails swing, mouths open when you talk, eyes blink.<br />
+      The eye in the parts list hides a part in this pose. Press <b>Save</b> when you like it.
+    </Tip>
+  {/if}
+</div>
