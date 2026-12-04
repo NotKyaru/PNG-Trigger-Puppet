@@ -29,6 +29,9 @@ and OBS shows it with a see-through background. Nothing to install.
 Closing the window keeps the app running next to the clock (tray icon).
 Double-click the icon to open it again; right-click it and choose Quit to stop it.
 
+Updating from an older version: right-click the old one's icon next to the clock and choose
+Quit, then put the new PNGTriggerPuppet.exe in place of the old one. Your models and settings stay.
+
 Step-by-step guide and answers to common problems: turn on "Advanced" (top right),
 then press "ADVANCED GUIDE".
 
