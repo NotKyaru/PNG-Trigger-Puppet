@@ -85,7 +85,8 @@ export async function createRig(el: HTMLElement, imageUrl: (src: string, version
     drawn = new Map();
     const sizes: Art['sizes'] = {};
     m.sprites.forEach((s, i) => {
-      const frames = images[i].map(img => Texture.from(img, true));
+      // mipmaps: art drawn far smaller than its file (a PSD-sized model in an OBS corner) stays smooth instead of shimmering
+      const frames = images[i].map(img => Texture.from({ resource: img, autoGenerateMipmaps: true }, true));
       sizes[s.id] = [frames[0].width, frames[0].height];
       const sprite = new PixiSprite(frames[0]);
       art.addChild(sprite);

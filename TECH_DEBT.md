@@ -14,7 +14,7 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 
 | Item | Why it waits |
 |---|---|
-| Textures load at full size, no mipmaps (≈121 MB of GPU memory for MeddyV2 in an 800×600 view) (audit #9) | Changes how the art looks when shrunk; needs a decision |
+| Textures load at full size (≈121 MB of GPU memory for MeddyV2 in an 800×600 view) (audit #9) | Shrinking them at load would blur the art when the OBS source is made bigger. Fix if a weak GPU runs out of memory |
 | Each mouse or key message costs the app ≈130–160 Kcycles (≈35–40 µs), measured 2026-12-04. Reusing the raw-input buffer didn't help: the cost is the WinForms message dispatch. At 1000 Hz that's ≈4% of one core; at 8000 Hz ≈30% (audit #10) | Fix (raw input on its own thread with a bare message loop) when someone with a 1000+ Hz mouse sees the CPU |
 | The microphone level jitters in silence, so the live stream sends ≈20 messages/s while the mic is on (audit #10) | Pages decide "talking" from the exact level; rounding it changes behavior. Cheap as it is |
 | A key-up lost some other way than locking the PC (a UAC prompt, Ctrl+Alt+Del → Task Manager) leaves that key "held" until it's pressed again (audit #11) | Not reproduced; locking is handled |
@@ -37,3 +37,6 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 - `settings.json` is written with temp-and-swap, like the model and profile files (`Storage.WriteSafely`).
 - `host.log` moves to `host.old.log` past 1 MB.
 - Export no longer copies the zip in memory a second time. (Import already held only one copy.)
+- Textures have mipmaps (audit #9): art shrunk far below its file size no longer breaks into dotted lines.
+  Measured (MeddyV2, 800×600, idle): GPU 3D ≈7.5% → ≈4.4%; Edge GPU memory unchanged by Windows' counter
+  (≈209 MB).
