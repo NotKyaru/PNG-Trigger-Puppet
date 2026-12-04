@@ -36,9 +36,9 @@ export const importModel = (file: Blob) => fetch('/api/import', { method: 'PUT',
 /** Resolves with the next key or mouse button pressed anywhere (vk 0 = gave up after 15 s). */
 export const bind = () => fetch('/api/bind', { method: 'POST' }).then(r => json<{ vk: number }>(r));
 
-/** Uploads an image into the active model's folder; resolves with the file name it got. */
-export async function uploadImage(file: File) {
-  const name = file.name.replace(/[^\w.\- ()]/g, '_').replace(/^\.+/, '');
+/** Uploads an image into the active model's folder; resolves with the file name it got (`free` picks one not in use). */
+export async function uploadImage(file: File, free: (name: string) => string = n => n) {
+  const name = free(file.name.replace(/[^\w.\- ()]/g, '_').replace(/^\.+/, ''));
   await put('/model/' + encodeURIComponent(name), file);
   return name;
 }

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -20,6 +20,10 @@
     <!-- The web pages and default profile are baked into the .exe, so it ships as one file. -->
     <EmbeddedResource Include="..\web\dist\*" LogicalName="web/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\profiles\default.json" LogicalName="profile/default.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PNGTriggerPuppet.Tests" />
   </ItemGroup>
 
   <ItemGroup>

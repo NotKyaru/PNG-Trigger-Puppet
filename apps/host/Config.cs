@@ -5,19 +5,23 @@ namespace PNGTriggerPuppet;
 
 static class Config
 {
-    static readonly Dictionary<int, string> DefaultKeys = new() { [82] = "reload", [2] = "aim", [1] = "fire" };
+    static readonly Dictionary<int, List<string>> DefaultKeys = new() { [82] = ["reload"], [2] = ["aim"], [1] = ["fire"] };
 
-    // profile "keys": { "reload": 82, ... } -> { 82: "reload", ... }. Throws if the JSON or the keys block is invalid.
-    public static Dictionary<int, string> ParseKeyMap(ReadOnlySpan<byte> json)
+    // profile "keys": { "reload": 82, ... } -> { 82: ["reload"], ... }: one key can drive several actions. Throws if the JSON or the keys block is invalid.
+    public static Dictionary<int, List<string>> ParseKeyMap(ReadOnlySpan<byte> json)
     {
         using var doc = JsonDocument.Parse(json.ToArray());
-        var map = new Dictionary<int, string>();
+        var map = new Dictionary<int, List<string>>();
         foreach (var key in doc.RootElement.GetProperty("keys").EnumerateObject())
-            map[key.Value.GetInt32()] = key.Name;
+        {
+            int vk = key.Value.GetInt32();
+            if (!map.TryGetValue(vk, out var actions)) map[vk] = actions = [];
+            actions.Add(key.Name);
+        }
         return map;
     }
 
-    public static Dictionary<int, string> LoadKeyMap(string path)
+    public static Dictionary<int, List<string>> LoadKeyMap(string path)
     {
         try { return ParseKeyMap(File.ReadAllBytes(path)); }
         catch (Exception e) when (IsBadJson(e) || e is IOException)

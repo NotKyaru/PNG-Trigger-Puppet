@@ -13,7 +13,7 @@ static class Input
     static readonly int[] ButtonVk = [1, 2, 4, 5, 6]; // left, right, middle, X1, X2
     static readonly HashSet<int> Held = [];
     static readonly Dictionary<string, int> Presses = []; // per action, so quick clicks between snapshots are never missed
-    static Dictionary<int, string> keyMap = [];
+    static Dictionary<int, List<string>> keyMap = [];
     static long x, y;                 // accumulated mouse movement (raw counts)
     static int absX = -1, absY = -1;  // last absolute position, for absolute-mode mice (RDP, tablets)
     static TaskCompletionSource<int>? bindWaiter;
@@ -21,7 +21,7 @@ static class Input
 
     public static void Start() => sink = new Sink();
 
-    public static void SetKeyMap(Dictionary<int, string> map) { lock (Gate) keyMap = map; }
+    public static void SetKeyMap(Dictionary<int, List<string>> map) { lock (Gate) keyMap = map; }
 
     // Completes with the virtual-key code of the next key or button pressed.
     public static Task<int> NextPress()
@@ -39,7 +39,7 @@ static class Input
     {
         lock (Gate)
         {
-            var held = Held.Where(keyMap.ContainsKey).Select(vk => keyMap[vk]).Distinct();
+            var held = Held.Where(keyMap.ContainsKey).SelectMany(vk => keyMap[vk]).Distinct();
             return JsonSerializer.Serialize(new { v = configVersion, x, y, held, n = Presses, mic = Mic.Level });
         }
     }
@@ -49,7 +49,7 @@ static class Input
         if (!down) { Held.Remove(vk); return; }
         if (!Held.Add(vk)) return; // key auto-repeat
         if (bindWaiter != null) { bindWaiter.TrySetResult(vk); bindWaiter = null; }
-        if (keyMap.TryGetValue(vk, out var action)) Presses[action] = Presses.GetValueOrDefault(action) + 1;
+        if (keyMap.TryGetValue(vk, out var actions)) foreach (var action in actions) Presses[action] = Presses.GetValueOrDefault(action) + 1;
     }
 
     static void OnRawInput(nint lParam)

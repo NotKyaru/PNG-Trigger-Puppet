@@ -1,5 +1,7 @@
 # PNG-Trigger Puppet
 
+[![CI](https://github.com/NotKyaru/PNG-Trigger-Puppet/actions/workflows/ci.yml/badge.svg)](https://github.com/NotKyaru/PNG-Trigger-Puppet/actions/workflows/ci.yml)
+
 An animated PNG model for streamers of shooter games. It reacts to your keyboard and mouse while you play
 (reload, aim, fire, mouse lean, plus any poses you define), to your microphone like a PNGTuber (mouth while
 talking, a hop when you start, blinking, costumes) and shows in OBS as a Browser Source.
@@ -128,33 +130,4 @@ Both files carry `"format"` and `"version"`; the app validates them and reads th
 
 ## Develop
 
-Needs the .NET 8 SDK and Node.js.
-
-```powershell
-cd apps/web; npm install; npm run dev     # rebuilds the pages on every change (into apps/web/dist)
-# editor.html?debug exposes the Rig canvas's last frame as window.rigFrame; /?debug shows state and input
-dotnet run --project apps/host -- --web apps/web/dist   # app serving those pages; DevTools enabled
-cd apps/web; npm test; npm run check      # unit tests, type check
-.\build.ps1                               # everything: tests, check, pages, PNGTriggerPuppet.exe (here)
-.\release.ps1                             # build.ps1, then release\PNGTriggerPuppet-<version>.zip (exe + "Read me first.txt") to send
-.\PNGTriggerPuppet.exe --data <empty folder>      # a test copy with its own data (empty = a fresh install)
-.\tests\smoke.ps1                         # end-to-end checks against the running app (use a test copy: it imports and deletes models)
-```
-
-## Layout
-
-| Path | What |
-|---|---|
-| `apps/host` | .NET 8 app: tray, app window (WebView2), raw keyboard/mouse input, microphone level, key → action mapping, local server, storage |
-| `apps/web/src/engine` | the animation engine: pose rules and all motion. Pure TypeScript, unit-tested |
-| `apps/web/src/model` | file formats: types, validation, PSD / PNGTuber Plus / PNG conversion. Unit-tested |
-| `apps/web/src/render` | draws a model with WebGL (PixiJS): used by the OBS page, the preview and the Rig editor |
-| `apps/web/src/overlay` | the model page OBS shows (also the panel's live preview) |
-| `apps/web/src/editor` | the control panel (Svelte): `editor/simple` the basic screens (main screen, Edit model, Guide), `editor/panels` the Advanced panel, `editor/rig` the Rig editor, `Help.svelte` the Advanced guide |
-| `apps/web/src/test` | test data: a real model's rig (`meddy.model.json`, no artwork) the unit tests read |
-| `models/` | your own model files, kept out of the repository (artwork belongs to its artists); a fresh install starts with no model |
-| `profiles/default.json` | default keybinds, baked into the .exe |
-| `tests/smoke.ps1` | end-to-end checks |
-
-Pages only receive actions, mouse movement and the microphone level, never raw keystrokes or sound. The one exception is rebinding,
-which asks the host for a single key press.
+Setup, running, tests, conventions and how to add things: see [CONTRIBUTING.md](CONTRIBUTING.md).

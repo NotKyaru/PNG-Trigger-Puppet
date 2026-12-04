@@ -24,6 +24,17 @@ function Text($r) { $r.Content.ReadAsStringAsync().Result }
 function Utf8($s) { [Text.Encoding]::UTF8.GetBytes($s) }
 function Snapshot { (curl.exe -s --max-time 1 "$base/events") -match '^data:' | Select-Object -First 1 | ForEach-Object { $_.Substring(6) | ConvertFrom-Json } }
 
+# a fresh test copy (--data <empty folder>) has no model: bring a tiny one, removed again at the end
+$own = $null
+if (-not (Text (Request GET '/api/state') | ConvertFrom-Json).active.model) {
+  $seed = Join-Path $env:TEMP "puppet-seed-$PID"; New-Item -ItemType Directory $seed -Force | Out-Null
+  [IO.File]::WriteAllText("$seed\model.json", '{"format":"png-trigger-puppet/model","version":3,"name":"Smoke Model"}')
+  Compress-Archive -Path "$seed\model.json" -DestinationPath "$seed\seed.zip"
+  $own = (Text (Request PUT '/api/import' $base ([IO.File]::ReadAllBytes("$seed\seed.zip"))) | ConvertFrom-Json).id
+  $null = Status POST '/api/activate' $base (Utf8 "{`"model`":`"$own`"}")
+  Remove-Item -Recurse -Force $seed
+}
+
 # pages and reads
 foreach ($p in '/', '/editor.html', '/model/model.json', '/profile.json', '/api/state') { Check "GET $p" ((Status GET $p) -eq 200) }
 $state = Text (Request GET '/api/state') | ConvertFrom-Json
@@ -89,5 +100,7 @@ $after = Snapshot
 [PNGTriggerPuppetTest.Inject]::mouse_event(1, -40, 0, 0, [UIntPtr]::Zero)
 Check "mouse movement arrives (x $($before.x) -> $($after.x))" ($after.x -ne $before.x)
 Check 'stream carries actions only, never raw keys' (-not ($after.n.PSObject.Properties.Name -match '^\d+$'))
+
+if ($own) { Check "delete the tiny model $own" ((Status POST '/api/delete' $base (Utf8 "{`"model`":`"$own`"}")) -eq 200) }
 
 if ($failed) { "$failed check(s) failed"; exit 1 } else { 'All checks passed'; exit 0 } # exit 0: curl's expected timeout would leak as the exit code

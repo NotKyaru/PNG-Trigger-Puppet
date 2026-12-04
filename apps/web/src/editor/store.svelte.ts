@@ -4,6 +4,7 @@ import type { Input } from '../engine/engine';
 import { FormatError, loadModel, loadProfile, type Model, type Profile } from '../model/format';
 import * as api from './api';
 import { History } from './history';
+import { freeFileName } from './rig/tree';
 
 export const app = $state({
   model: null as Model | null,
@@ -244,7 +245,7 @@ export async function upload(file: File) {
     return null;
   }
   try {
-    const name = await api.uploadImage(file);
+    const name = await api.uploadImage(file, n => (app.model ? freeFileName(app.model, n) : n));
     app.imageVersion++;
     return name;
   } catch (e) {
