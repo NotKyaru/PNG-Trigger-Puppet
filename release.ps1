@@ -10,6 +10,8 @@ $stage = Join-Path $out $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$PSScriptRoot\PNGTriggerPuppet.exe" $stage
+# the exe bundles the Nunito font; its license (SIL OFL) asks for its text to travel with it
+Copy-Item "$PSScriptRoot\apps\web\node_modules\@fontsource-variable\nunito\LICENSE" (Join-Path $stage 'Nunito font license.txt')
 
 @"
 PNG-Trigger Puppet $version
