@@ -10,8 +10,29 @@ $stage = Join-Path $out $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$PSScriptRoot\PNGTriggerPuppet.exe" $stage
-# the exe bundles the Nunito font; its license (SIL OFL) asks for its text to travel with it
-Copy-Item "$PSScriptRoot\apps\web\node_modules\@fontsource-variable\nunito\LICENSE" (Join-Path $stage 'Nunito font license.txt')
+
+# The exe bundles other people's code: their licenses ask for their notices to travel with it.
+# Pages: Vite lists what it bundled (build.license). Host: the .NET runtime packs and WebView2, at the versions published.
+$assets = Get-Content -Raw "$PSScriptRoot\apps\host\obj\project.assets.json" | ConvertFrom-Json
+$packages = @($assets.packageFolders.PSObject.Properties.Name)[0]
+$deps = $assets.project.frameworks.PSObject.Properties.Value.downloadDependencies
+function Package($name, $version) { Join-Path $packages "$($name.ToLowerInvariant())\$version" }
+$runtime = ($deps | Where-Object name -eq 'Microsoft.NETCore.App.Runtime.win-x64').version.Trim('[]').Split(',')[0].Trim()
+$desktop = ($deps | Where-Object name -eq 'Microsoft.WindowsDesktop.App.Runtime.win-x64').version.Trim('[]').Split(',')[0].Trim()
+$webview = ($assets.libraries.PSObject.Properties.Name | Where-Object { $_ -like 'Microsoft.Web.WebView2/*' }).Split('/')[1]
+$hostParts = @(
+  @{ Title = ".NET runtime $runtime (MIT)"; Files = @((Package 'Microsoft.NETCore.App.Runtime.win-x64' $runtime) | ForEach-Object { "$_\LICENSE.TXT", "$_\THIRD-PARTY-NOTICES.TXT" }) },
+  @{ Title = ".NET Windows Desktop runtime $desktop (MIT)"; Files = @("$(Package 'Microsoft.WindowsDesktop.App.Runtime.win-x64' $desktop)\LICENSE") },
+  @{ Title = "Microsoft WebView2 SDK $webview"; Files = @((Package 'Microsoft.Web.WebView2' $webview) | ForEach-Object { "$_\LICENSE.txt", "$_\NOTICE.txt" }) }
+)
+$notices = [Text.StringBuilder]::new("Third-party notices`n===================`n`nPNGTriggerPuppet.exe includes the software below, each under its own license.`n`n")
+$web = Get-Content -Raw "$PSScriptRoot\apps\web\dist\.vite\license.md"
+[void]$notices.Append($web.Substring($web.IndexOf('## '))) # without Vite's own title
+foreach ($part in $hostParts) {
+  [void]$notices.Append("`n## $($part.Title)`n`n")
+  foreach ($f in $part.Files) { [void]$notices.Append((Get-Content -Raw $f -ErrorAction Stop).Trim() + "`n`n") }
+}
+$notices.ToString() | Set-Content -Encoding utf8 (Join-Path $stage 'Third-party notices.txt')
 
 @"
 PNG-Trigger Puppet $version
