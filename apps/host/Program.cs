@@ -102,7 +102,12 @@ static class Program
 
     public static void Log(string message)
     {
-        try { File.AppendAllText(Path.Combine(DataDir, "host.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}"); }
+        string file = Path.Combine(DataDir, "host.log");
+        try
+        {
+            if (new FileInfo(file) is { Exists: true, Length: > 1_000_000 }) File.Move(file, Path.Combine(DataDir, "host.old.log"), true); // keep the last ~2 MB
+            File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // logging must never take the app down
     }
 

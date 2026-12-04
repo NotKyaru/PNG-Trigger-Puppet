@@ -50,8 +50,20 @@ static partial class Storage
 
     static string ReadName(string jsonFile, string fallback)
     {
-        try { return JsonNode.Parse(File.ReadAllText(jsonFile))?["name"]?.GetValue<string>() ?? fallback; }
-        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException) { return fallback; }
+        try { return NameOf(JsonNode.Parse(File.ReadAllText(jsonFile)), fallback); }
+        catch (Exception e) when (e is IOException or JsonException) { return fallback; }
+    }
+
+    /** The "name" a model or profile shows, or the fallback when it has none. */
+    public static string NameOf(JsonNode? json, string fallback) =>
+        json?["name"] is JsonValue v && v.TryGetValue(out string? name) && !string.IsNullOrWhiteSpace(name) ? name : fallback;
+
+    /** Write then swap, so a failed write never leaves a half-written file. */
+    public static void WriteSafely(string file, byte[] bytes)
+    {
+        string tmp = file + ".tmp";
+        File.WriteAllBytes(tmp, bytes);
+        if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
     }
 
     public static bool ModelExists(string? id) => id != null && IdPattern().IsMatch(id) && File.Exists(Path.Combine(ModelsDir, id, "model.json"));
@@ -61,7 +73,7 @@ static partial class Storage
     {
         if (model != null) ActiveModel = model;
         if (profile != null) ActiveProfile = profile;
-        File.WriteAllText(SettingsFile, JsonSerializer.Serialize(new { model = ActiveModel, profile = ActiveProfile, theme = Theme }));
+        WriteSafely(SettingsFile, JsonSerializer.SerializeToUtf8Bytes(new { model = ActiveModel, profile = ActiveProfile, theme = Theme }));
     }
 
     public static void SetTheme(string theme)

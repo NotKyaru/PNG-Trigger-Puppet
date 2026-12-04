@@ -46,6 +46,8 @@ export async function createRig(el: HTMLElement, imageUrl: (src: string, version
   // autoStart off: the caller renders right after updating, so there's no extra frame of delay
   await app.init({ backgroundAlpha: 0, resizeTo: el, antialias: true, autoDensity: true, resolution: devicePixelRatio || 1, preference: 'webgl', autoStart: false });
   el.append(app.canvas);
+  // The pages handle the pointer with DOM events. PixiJS's own pointer handling would wake a timer every display frame.
+  app.renderer.events.setTargetElement(null as unknown as HTMLCanvasElement);
   const fit = new Container(), art = new Container(), under = new Container();
   art.sortableChildren = under.sortableChildren = true;
   fit.addChild(under, art);
