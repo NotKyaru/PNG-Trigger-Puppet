@@ -90,7 +90,7 @@ build, host tests and a vulnerable-package check on Windows, for every push and 
 2. `apps/web/src/editor/<format>Import.ts`: reads the file, draws the pixels, returns a `.puppet` blob, like
    `psdImport.ts`.
 3. `apps/web/src/editor/modelFiles.ts`: add the extension to `accept` and a branch in `importFile()`.
-4. Docs: README ("Use") and the Advanced guide (`editor/Help.svelte`).
+4. Docs: README ("Making a model"), `docs/editor.md` and the Advanced guide (`editor/Help.svelte`).
 
 ### A new action or pose rule
 

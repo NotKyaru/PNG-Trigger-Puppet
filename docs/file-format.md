@@ -1,0 +1,57 @@
+# File formats
+
+Both files are JSON and carry `"format"` and `"version"`. The app validates them on load and reads the current
+version only; see `apps/web/src/model/format.ts`, which is the source of truth for everything below.
+
+## Model (`png-trigger-puppet/model`, version 3)
+
+A model is a folder with `model.json` and its images. A `.puppet` file is that folder zipped.
+
+| Field | Meaning |
+|---|---|
+| `name` | the name shown in the app |
+| `canvas` | art size `{w, h}`; without it, the first image's size |
+| `poses` | pose names, in the order the preview buttons show them |
+| `sprites` | the parts, below |
+| `states` | pose rules, below; the first active one wins |
+| `motion` | `lean` amounts `{x, y, rot}`; `aimReturn`, how fast the lean drifts back; `smooth`, seconds the lean lags the mouse; `talkBounce`, the hop in px when you start talking |
+| `mirror` | flip the model horizontally |
+
+### Sprite
+
+| Field | Meaning |
+|---|---|
+| `id`, `parent` | the part and the part it follows |
+| `images` | drawings: `[{src, dx, dy}]`, offsets from the first drawing in image px |
+| `at` | top-left of the first drawing, in canvas px |
+| `origin`, `rot`, `scale` | pivot, rotation, scale |
+| `z` | stack order, higher in front |
+| `show` | poses it shows in |
+| `while`, `toggle` | only while an action is held; shown/hidden by a hotkey |
+| `talk`, `eyes` | only while `talking`/`quiet`; only while the eyes are `open`/`closed` |
+| `mask` | clips its children to its shape |
+| `fps`, `blink` | cycle the drawings; blink now and then |
+| `drag`, `spring`, `rotDrag`, `rotDragY`, `rotLimit`, `squash`, `wobble` | physics |
+| `lean`, `recoil`, `ignoreBounce`, `pin` | reactions; stay attached at the pivot |
+
+### State (pose rule)
+
+| Field | Meaning |
+|---|---|
+| `id`, `pose` | the rule, and the pose it shows |
+| `action` | the action that triggers it. Without one it's always active, so put it last as the fallback |
+| `mode` | `hold` (while held), `press` (plays for `durationMs`) or `switch` (a costume that stays on until another costume's key) |
+| `durationMs`, `lingerMs` | length; for `hold`, how long it stays after release |
+| `recoil`, `bob`, `lean` | firing kicks recoil; bounce (reloading); how much the body leans with the mouse, 0–1 |
+| `costumes` | costume id → pose shown instead |
+| `keys` | animation: sprite id → `[{t, x, y, rot, a, img?, ease?}]`, offsets from rest at `t` ms. `ease` is `linear`, `in`, `out` or `step` (default: smooth); `img` switches the drawing |
+| `every` | seconds between plays, for an idle extra with no action |
+
+## Profile (`png-trigger-puppet/profile`)
+
+| Field | Meaning |
+|---|---|
+| `keys` | action → Windows virtual-key code. The action named `fire` shoots. |
+| `mouseSens` | mouse lean sensitivity |
+| `fireIntervalMs` | time between shots while fire is held |
+| `mic` | `on`; `device` (name, none for the Windows default); `threshold` 0–100 = −60–0 dB |
