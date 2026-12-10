@@ -26,9 +26,12 @@ export const SHOWS: ({ id: Exclude<ShowWhen, 'other'> } & Look)[] = [
   { id: 'shooting', label: 'While shooting', hint: 'A muzzle flash: shows only while you shoot', icon: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M6 18l3-3M15 9l3-3"/>' },
 ];
 
+const HEAD: Look = { label: 'Head', hint: 'Turns in 3D with your mouse; the face and hair drawn on it come along', icon: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.5" ry="8"/>' };
+
 /** The Guide's single "what is this?" grid. */
 export const TYPES: ({ id: PartType } & Look)[] = [
-  { ...MOVES[0], label: 'Still part', hint: 'Body, head, arms, the gun: moves only with the body' },
+  { ...MOVES[0], label: 'Still part', hint: 'Body, arms, the gun: moves only with the body' },
+  { id: 'head', ...HEAD },
   ...MOVES.slice(1),
   ...SHOWS.slice(1).map(s => ({ ...s, id: s.id as PartType, label: s.id === 'shooting' ? 'Muzzle flash' : s.label })), // all but 'always'
 ];
@@ -37,6 +40,7 @@ const DOT = '<circle cx="12" cy="12" r="6"/>';
 
 /** A part's type as a short label for lists. */
 export function typeLabel(x: Sprite) {
+  if (x.turn) return HEAD.label;
   const w = showWhen(x);
   if (w === 'other') return 'Set in Advanced';
   if (w !== 'always') return SHOWS.find(o => o.id === w)!.label;
@@ -45,6 +49,7 @@ export function typeLabel(x: Sprite) {
 }
 
 export function typeIcon(x: Sprite) {
+  if (x.turn) return HEAD.icon;
   const w = showWhen(x);
   if (w !== 'always' && w !== 'other') return SHOWS.find(o => o.id === w)!.icon;
   return MOVES.find(m => m.id === detectPreset(x)?.name)?.icon ?? DOT;

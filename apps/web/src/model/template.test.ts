@@ -1,0 +1,63 @@
+import { readPsd, writePsd } from 'ag-psd';
+import { describe, expect, it } from 'vitest';
+import { PLACES, placeOf, setPlace, type Sizes } from './depth';
+import { loadModel } from './format';
+import { mergePsd, planPsd } from './psd';
+import { templatePsd } from './template';
+
+// The template, written and read back as a real PSD, then imported: the head already turns.
+const imported = () => {
+  const psd = readPsd(writePsd(templatePsd(), { generateThumbnail: false }), { useRawData: true, skipCompositeImageData: true, skipThumbnail: true });
+  const plan = planPsd(psd, 'Template');
+  const sizes: Sizes = {};
+  plan.parts.forEach((p, i) => (sizes[plan.model.sprites[i].id] = [(p.layer.right ?? 0) - (p.layer.left ?? 0), (p.layer.bottom ?? 0) - (p.layer.top ?? 0)]));
+  return { ...plan, sizes, get: (id: string) => plan.model.sprites.find(s => s.id === `idle-${id}`)! };
+};
+
+describe('the artist template', () => {
+  it('imports with a head that turns, the face and hair on it at their depths, eyes and mouths set up', () => {
+    const { model, sizes, get, warnings } = imported();
+    const head = get('head');
+    expect(head.turn).toEqual({ x: 15, y: 8 });
+    const place = (id: string) => placeOf(model, get(id), head, sizes);
+    expect(['back-hair', 'ears', 'blush', 'eyes-open', 'eyes-closed', 'mouth-closed', 'mouth-open', 'brows', 'bangs'].map(id => [id, place(id)])).toEqual([
+      ['back-hair', 'back'], ['ears', 'level'], ['blush', 'face'], ['eyes-open', 'face'], ['eyes-closed', 'face'],
+      ['mouth-closed', 'face'], ['mouth-open', 'face'], ['brows', 'face'], ['bangs', 'front'],
+    ]);
+    expect(get('body').parent).toBeUndefined();
+    expect([get('eyes-open').eyes, get('eyes-closed').eyes, get('mouth-open').talk, get('mouth-closed').talk]).toEqual(['open', 'closed', 'talking', 'quiet']);
+    expect(get('eyes-closed').show).toEqual(['idle']); // hidden in the file, shown for the blink
+    expect(warnings.some(w => w.includes('hidden'))).toBe(false);
+    expect(loadModel(JSON.parse(JSON.stringify(model)))).toEqual(model);
+  });
+});
+
+describe('where on the head', () => {
+  it('moves parts on and off the head without moving their art, and reads fine-tuned depths as none', () => {
+    const { model, sizes, get } = imported();
+    const head = get('head'), body = get('body'), blush = get('blush');
+    setPlace(model, blush, head, 'off', sizes);
+    expect([blush.parent, blush.depth, placeOf(model, blush, head, sizes)]).toEqual([undefined, undefined, 'off']);
+    const at = [...blush.at];
+    setPlace(model, blush, head, 'front', sizes);
+    expect([blush.parent, blush.at, placeOf(model, blush, head, sizes)]).toEqual([head.id, at, 'front']);
+    expect(blush.depth).toBeCloseTo(PLACES.front * (sizes[head.id][0] + sizes[head.id][1]) / 2, -1);
+    setPlace(model, body, head, 'face', sizes); // the body isn't on the head: it can go on it
+    expect(body.parent).toBe(head.id);
+    blush.depth = 40;
+    expect(placeOf(model, blush, head, sizes)).toBe('');
+  });
+});
+
+describe('a newer PSD', () => {
+  it('puts new parts on the head the model already has, whatever it is called', () => {
+    const { model, sizes, parts, warnings } = imported();
+    const old = structuredClone(model);
+    old.sprites = old.sprites.filter(s => s.id !== 'idle-eyes-open');
+    for (const s of old.sprites) { if (s.id === 'idle-head') s.id = 'my-head'; if (s.parent === 'idle-head') s.parent = 'my-head'; }
+    const merged = mergePsd(old, { model, parts, warnings }, sizes);
+    expect(merged.added).toEqual(['idle-eyes-open']);
+    expect(merged.model.sprites.find(s => s.id === 'idle-eyes-open')!.parent).toBe('my-head');
+    expect(() => loadModel(JSON.parse(JSON.stringify(merged.model)))).not.toThrow();
+  });
+});

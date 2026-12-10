@@ -65,3 +65,11 @@ export function fromImages() {
   };
   input.click();
 }
+
+/** Saves the artist template PSD (a stand-in character in the layers the import understands) to Downloads. */
+export async function getTemplate() {
+  const [{ writePsd }, { templatePsd }] = await Promise.all([import('ag-psd'), import('../model/template')]);
+  const url = URL.createObjectURL(new Blob([writePsd(templatePsd(), { generateThumbnail: false })], { type: 'image/vnd.adobe.photoshop' }));
+  Object.assign(document.createElement('a'), { href: url, download: 'PNG-Trigger Puppet template.psd' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

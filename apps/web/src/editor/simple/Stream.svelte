@@ -5,7 +5,7 @@
   import { app, copyObsLink, deleteModel, duplicateModel, listenKey, problems, renameModel, setAdvanced, switchTo } from '../store.svelte';
   import { keyName } from '../keys';
   import { unboundActions } from '../../model/format';
-  import { fromImages, importFile } from '../modelFiles';
+  import { fromImages, getTemplate, importFile } from '../modelFiles';
   import Stage from '../Stage.svelte';
   import Choice from './Choice.svelte';
   import Tip from './Tip.svelte';
@@ -119,6 +119,7 @@
           <button class="big" onclick={importFile}>Open a model file…<small>.puppet, a layered .psd, or a PNGTuber Plus .save</small></button>
           <button class="big" onclick={fromImages}>Make one from pictures…<small>Pick a few .png files: each becomes a part</small></button>
           <a class="big button" href="/api/export" download>Save a copy to share<small>One .puppet file with the art and the setup</small></a>
+          <button class="big" onclick={getTemplate}>Get a template for your artist<small>A layered .psd to draw on: its head turns in 3D once opened here</small></button>
         </div>
         {#if model}
           <label class="switch-row"><span>Flip left/right</span><input type="checkbox" class="switch" bind:checked={model.mirror} /></label>

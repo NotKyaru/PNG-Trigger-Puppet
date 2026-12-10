@@ -192,7 +192,7 @@
     </details>
 
     <details bind:open={open.turn}>
-      <summary>3D turn (test)</summary>
+      <summary>3D turn</summary>
       <label class="check" title="A head: it turns with the mouse and sways a little by itself; the parts that follow it slide by their depth">
         <input type="checkbox" checked={!!s.turn} onchange={e => { if (e.currentTarget.checked) s.turn = { x: 15, y: 8 }; else delete s.turn; }} /> Turns in 3D (a head)
       </label>

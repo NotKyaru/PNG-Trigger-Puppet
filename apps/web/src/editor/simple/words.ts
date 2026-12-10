@@ -50,22 +50,30 @@ export function setShowWhen(s: Sprite, w: Exclude<ShowWhen, 'other'>) {
   else if (w === 'shooting') s.while = FIRE_ACTION;
 }
 
-/** What a part is, as the Guide asks it: how it moves, or (for mouths, eyes, flashes) when it shows. */
-export type PartType = PresetName | 'talking' | 'quiet' | 'open' | 'closed' | 'shooting';
+/** What a part is, as the Guide asks it: how it moves, or (for mouths, eyes, flashes) when it shows, or the head. */
+export type PartType = PresetName | 'head' | 'talking' | 'quiet' | 'open' | 'closed' | 'shooting';
 /** Types that swing from a point, so the Guide asks where they hang from. */
 export const HANGS: readonly PartType[] = ['hair', 'tail', 'chain', 'cloth'];
 
 /** A part's type, or '' when it is something the Guide doesn't offer (fine-tuned or a mix). */
 export function partType(s: Sprite): PartType | '' {
   const w = showWhen(s);
+  if (s.turn) return w === 'always' && detectPreset(s)?.name === 'none' ? 'head' : '';
   if (w === 'other') return '';
   const p = detectPreset(s);
   if (w !== 'always') return p?.name === 'none' ? w : '';
   return p?.name ?? '';
 }
 
-/** Makes a part that type: a mover shows always; a mouth, eye or flash stays still. */
+/** Makes a part that type: a mover shows always; a mouth, eye, flash or head stays still (Guide: makeHead for a head). */
 export function setPartType(s: Sprite, t: PartType) {
+  if (t === 'head') {
+    setShowWhen(s, 'always');
+    applyPreset(s, 'none', 1);
+    s.turn ??= { x: 15, y: 8 };
+    return;
+  }
+  delete s.turn;
   if (t in PRESETS) {
     setShowWhen(s, 'always');
     const p = detectPreset(s);

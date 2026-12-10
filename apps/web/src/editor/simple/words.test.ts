@@ -105,3 +105,13 @@ describe('microphone setup', () => {
     expect(calibrate([10], [])).toBeNull();
   });
 });
+
+describe('the head (Guide)', () => {
+  it('is a still part that turns; any other type stops it turning', () => {
+    const s = demo().sprites[0];
+    setPartType(s, 'head');
+    expect([partType(s), s.turn, s.drag]).toEqual(['head', { x: 15, y: 8 }, 0]);
+    setPartType(s, 'hair');
+    expect([partType(s), s.turn]).toEqual(['hair', undefined]);
+  });
+});

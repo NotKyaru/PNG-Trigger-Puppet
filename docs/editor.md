@@ -14,9 +14,13 @@ For a step-by-step setup and answers to common problems, open **Advanced guide**
   voice and a body that follows the head a moment later. **Blinking** (for models with open and closed eyes) picks a
   quick swap or a soft close.
 - **Edit model**: click a part to choose how it moves, when it shows (mouths, eyes, muzzle flash) and whether it
-  sits in front or behind.
-- **Guide**: the same choices, one part at a time, including where swinging parts hang from. It opens by itself
-  after importing a PSD or making a model from pictures.
+  sits in front or behind. One part can be the **head**, which turns in 3D with the mouse: making it the head
+  brings the parts drawn on it along, and each of them gets **Where on the head is it?** (Not on it, Behind, Level,
+  Face, In front), guessed from its name and whether it is drawn in front of the head.
+- **Guide**: the same choices, one part at a time, including where swinging parts hang from and **Head**. It opens
+  by itself after importing a PSD or making a model from pictures.
+- **Model** → **Get a template for your artist** saves a layered PSD with the layers the import understands; see
+  [artists.md](artists.md).
 
 ## Advanced panel
 

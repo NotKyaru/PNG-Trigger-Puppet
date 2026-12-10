@@ -5,7 +5,9 @@
 // A file without groups becomes a single "idle" pose.
 // This file only plans the import (pure, unit-tested); editor/psdImport.ts draws the pixels.
 import type { Layer as PsdLayer, Psd } from 'ag-psd';
+import { makeHead, type Sizes } from './depth';
 import { addStandardStates, MODEL_FORMAT, MODEL_VERSION, newSprite, STANDARD_STATES, type Model, type Sprite, type State } from './format';
+import { guessVisibility } from './pngs';
 
 export const MAX_SIDE = 8000; // px, canvas and each layer
 export const MAX_LAYERS = 200;
@@ -51,7 +53,7 @@ export function planPsd(psd: Psd, name: string): PsdPlan {
   const parts: PsdPart[] = [];
   const poses: string[] = [];
   const sprites: Sprite[] = [];
-  const poseNames = new Set<string>(), ids = new Set<string>();
+  const poseNames = new Set<string>(), ids = new Set<string>(), sizes: Sizes = {};
   let hidden = 0;
 
   const top = psd.children ?? [];
@@ -83,8 +85,12 @@ export function planPsd(psd: Psd, name: string): PsdPlan {
         parts.push({ file, pose, layer, opacity: opacity * (layer.opacity ?? 1) });
         // cropped to the layer, placed where it is in the file; later layers draw in front
         // shortcut: a hidden layer forgets which pose group it was in; fine for one-group PSDs, store it if multi-pose alternates appear
-        sprites.push({ ...newSprite(id, file, off ? [] : [pose]), at: [layer.left ?? 0, layer.top ?? 0], z: sprites.length });
-        if (off) hidden++; else count++;
+        // eyes and mouths named so ("eyes closed", "mouth open") show when they should, even if hidden in the file
+        const seen = guessVisibility(layer.name ?? ''), shown = !off || !!(seen.talk || seen.eyes);
+        sprites.push({ ...newSprite(id, file, shown ? [pose] : []), ...seen, at: [layer.left ?? 0, layer.top ?? 0], z: sprites.length });
+        sizes[id] = [w, h];
+        if (!shown) hidden++;
+        if (!off) count++;
       }
     };
     walk(group.children ?? [], group.opacity ?? 1, groups.length ? `${group.name}/` : '', false);
@@ -116,6 +122,8 @@ export function planPsd(psd: Psd, name: string): PsdPlan {
     states,
     motion: { aimReturn: 4, smooth: 0.12, talkBounce: 0, lean: { x: 40, y: 25, rot: 3 }, lively: 1, softBlink: false },
   };
+  // a layer named "head" (or "face") turns in 3D, carrying the parts drawn on it: the template's layers do this
+  sprites.forEach((s, i) => /^\s*(head|face)\s*$/i.test(parts[i].layer.name ?? '') && s.show.length && makeHead(model, s, sizes));
   return { model, parts, warnings };
 }
 
@@ -142,6 +150,7 @@ export function mergePsd(current: Model, plan: PsdPlan, sizes: Record<string, [n
   for (const s of model.sprites) s.images.forEach((d, j) => where.set(d.src, { s, j }));
   const layerAt = (p: PsdPart): [number, number] => [p.layer.left ?? 0, p.layer.top ?? 0];
   const parts: PsdPart[] = [], added: string[] = [];
+  const idOf = new Map<string, string>(); // the PSD's part ids (its file names) -> the model's, for new parts' parents
   let updated = 0;
 
   // first drawings first: they place the part, the other drawings are placed from them
@@ -154,6 +163,7 @@ export function mergePsd(current: Model, plan: PsdPlan, sizes: Record<string, [n
     if (o) s.origin = [r(o[0] + dx), r(o[1] + dy)];
     for (const d of s.images.slice(1)) { d.dx = r(d.dx + dx); d.dy = r(d.dy + dy); }
     s.at = [x, y];
+    idOf.set(p.file.replace(/\.png$/, ''), s.id);
     parts.push(p);
     updated++;
   }
@@ -174,9 +184,17 @@ export function mergePsd(current: Model, plan: PsdPlan, sizes: Record<string, [n
     const id = unique(made.id, ids), file = id + '.png';
     if (!model.poses.includes(p.pose)) { model.poses.push(p.pose); addStandardStates(model, p.pose); }
     model.sprites.push({ ...made, id, images: [{ src: file, dx: 0, dy: 0 }], z: ++z });
+    idOf.set(made.id, id);
     parts.push({ ...p, file });
     added.push(id);
   }
+  // a new part on a head (the PSD's "head" layer) goes on that head, whatever the model calls it
+  for (const s of model.sprites)
+    if (added.includes(s.id) && s.parent) {
+      const to = idOf.get(s.parent);
+      if (to) s.parent = to;
+      else { delete s.parent; delete s.depth; }
+    }
   const files = new Set(plan.parts.map(p => p.file));
   const missing = model.sprites.filter(s => !added.includes(s.id) && !s.images.some(d => files.has(d.src))).map(s => s.id);
   model.canvas = plan.model.canvas;

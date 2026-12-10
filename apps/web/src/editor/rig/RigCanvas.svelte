@@ -17,11 +17,13 @@
   import { createRig, type Camera, type Rig } from '../../render/rig';
   import { setKey } from './tree';
 
-  let { pose, testing, live, fake = $bindable(), clip, time, animate, tool, speed, shakes, onion = false, handles = true, partBox = $bindable(null) }: {
+  let { pose, testing, live, fake = $bindable(), clip, time, animate, tool, speed, shakes, onion = false, handles = true, partBox = $bindable(null), sizes = $bindable({}) }: {
     pose: string; testing: boolean; live: boolean; fake: Input; clip: string; time: number; animate: boolean;
     tool: Tool; speed: number; shakes: number; onion?: boolean; handles?: boolean;
     /** Where the selected part is drawn, in px of this canvas (for a card placed next to it). */
     partBox?: { l: number; t: number; r: number; b: number } | null;
+    /** Size of each part's first drawing, once the art has loaded. */
+    sizes?: Record<string, [number, number]>;
   } = $props();
 
   let host: HTMLDivElement;
@@ -29,7 +31,6 @@
   let engine: Engine | null = null;
   let ghost: Engine | null = null; // poses the onion-skin copies, so the real engine's motion isn't touched
   let valid: Model | null = null; // the last edit that passed validation (the banner explains the others)
-  let sizes: Record<string, [number, number]> = {};
   let frame: Frame | null = null; // the last drawn frame: what you see is what you click
   let ready = $state(false);
   let error = $state('');

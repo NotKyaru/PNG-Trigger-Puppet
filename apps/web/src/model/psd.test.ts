@@ -48,14 +48,14 @@ describe('planPsd', () => {
     expect(planPsd(doc([{ name: 'Aim', children: [px('x')] }]), 'x').model.poses).toEqual(['aim']);
   });
 
-  it('flattens sub-groups, multiplies opacity, skips empty layers, keeps hidden ones hidden', () => {
+  it('flattens sub-groups, multiplies opacity, skips empty layers, keeps hidden ones hidden', () => { // (named ones: the template test)
     const plan = planPsd(doc([{ name: 'idle', opacity: 0.5, children: [
-      { name: 'head', opacity: 0.5, children: [px('eye'), px('closed eye', { hidden: true })] },
+      { name: 'head', opacity: 0.5, children: [px('eye'), px('wink', { hidden: true })] },
       { name: 'mouths', hidden: true, children: [px('open')] }, // a hidden group hides what's in it
       px('empty', { right: 0 }),
     ] }]), 'x');
-    expect(plan.parts.map(p => [p.file, p.opacity])).toEqual([['idle-eye.png', 0.25], ['idle-closed-eye.png', 0.25], ['idle-open.png', 0.5]]);
-    expect(plan.model.sprites.map(s => [s.id, s.show])).toEqual([['idle-eye', ['idle']], ['idle-closed-eye', []], ['idle-open', []]]);
+    expect(plan.parts.map(p => [p.file, p.opacity])).toEqual([['idle-eye.png', 0.25], ['idle-wink.png', 0.25], ['idle-open.png', 0.5]]);
+    expect(plan.model.sprites.map(s => [s.id, s.show])).toEqual([['idle-eye', ['idle']], ['idle-wink', []], ['idle-open', []]]);
     expect(plan.warnings).toContain('2 hidden layers come in hidden: the Guide asks what each is (closed eyes, an open mouth…)');
     expect(() => loadModel(plan.model)).not.toThrow();
   });
