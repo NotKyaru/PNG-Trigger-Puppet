@@ -40,9 +40,17 @@ export const maxAmount = (name: PresetName) => {
   return d ? Math.min(2, Math.floor(20 / d) / 20) : 2;
 };
 
+/** How much a part bends along its length when first given each preset; the others swing stiffly. */
+export const BEND: Partial<Record<PresetName, number>> = { hair: 1, tail: 0.8, cloth: 0.6 };
+/** The presets a bend shows on: the ones that swing. */
+export const canBend = (name: PresetName) => name !== 'none' && name !== 'bouncy';
+
+/** Gives a part a preset at an amount; a newly picked preset also brings its bend (a new amount keeps the bend). */
 export function applyPreset(s: Sprite, name: PresetName, amount: number) {
+  const was = detectPreset(s)?.name;
   const ph = presetPhysics(name, amount);
   Object.assign(s, { ...ph, wobble: { ...ph.wobble } });
+  if (was !== name) { if (BEND[name]) s.bend = BEND[name]; else delete s.bend; }
 }
 
 const same = (a: Physics, b: Physics) => {

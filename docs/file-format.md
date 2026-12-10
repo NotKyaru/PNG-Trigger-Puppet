@@ -33,7 +33,8 @@ A model is a folder with `model.json` and its images. A `.puppet` file is that f
 | `fps`, `blink` | cycle the drawings; blink now and then |
 | `drag`, `spring`, `rotDrag`, `rotDragY`, `rotLimit`, `squash`, `wobble` | physics |
 | `lean`, `recoil`, `ignoreBounce`, `pin` | reactions; stay attached at the pivot |
-| `turn` | turns in 3D like a head: `{x, y}`, degrees left/right and up/down at full mouse lean; it also sways a little by itself |
+| `bend` | 0 (swings stiffly) to 1: a swinging part bends along its length from its pivot instead, the tip trailing |
+| `turn` | turns in 3D like a head: `{x, y}`, degrees left/right and up/down at full mouse lean; it also sways a little by itself. Optional `curve`, 0 (a flat card) to 1: it turns as a round shape, its middle moving more than its edges, and the parts on it (not those behind it) follow the curve |
 | `depth` | inside a part with `turn`: canvas px in front of it (negative: behind), so it slides when the head turns |
 | `look` | pupils: `{x, y}`, px each way they look: where the head looks (or the mouse leans), glances and small darts |
 | `brow` | brows: px they lift at the loudest voice; they also lift when you start talking and dip a little while an action is on |

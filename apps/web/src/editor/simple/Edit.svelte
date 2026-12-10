@@ -8,7 +8,7 @@
   import { canLeave, fitFace, headFor, makeHead, placeOf, setPlace, within, type Place } from '../../model/depth';
   import RigCanvas from '../rig/RigCanvas.svelte';
   import { rows } from '../rig/tree';
-  import { applyPreset, detectPreset, maxAmount, PRESETS, type PresetName } from '../rig/presets';
+  import { applyPreset, BEND, canBend, detectPreset, maxAmount, PRESETS, type PresetName } from '../rig/presets';
   import { MOVES, SHOWS, typeIcon, typeLabel } from './types';
   import Choice from './Choice.svelte';
   import Tip from './Tip.svelte';
@@ -117,6 +117,10 @@
         <p class="note">{PRESETS[preset.name].hint}.</p>
         <Choice label="How much it moves" value={pickOf(STRENGTH, preset.amount, 0.03)} onpick={v => applyPreset(s, preset.name, Math.min(STRENGTH[v], maxAmount(preset.name)))}
           options={[{ id: 'gentle', label: 'Gentle' }, { id: 'normal', label: 'Normal' }, { id: 'strong', label: 'Strong' }]} />
+        {#if canBend(preset.name)}
+          <Choice label="Bends along its length" value={s.bend ? 'bendy' : 'stiff'} onpick={v => { if (v === 'bendy') s.bend = BEND[preset.name] ?? 0.8; else delete s.bend; }}
+            options={[{ id: 'stiff', label: 'Stiff' }, { id: 'bendy', label: 'Bendy' }]} />
+        {/if}
         <div class="row-buttons">
           <button class:on={placing} aria-pressed={placing} onclick={() => (placing = !placing)}>{placing ? 'Now click where it hangs from' : 'Set where it hangs from'}</button>
           {#if s.origin}<button onclick={() => delete s.origin} title="Back to the middle of the part">Middle</button>{/if}
@@ -137,6 +141,9 @@
       {#if s.turn}
         <h4>Turns in 3D</h4>
         <p class="note">This is the head: it turns with your mouse and looks around now and then. The parts on it slide by where they are on it.</p>
+        <Choice label="Its shape" value={s.turn.curve ? 'round' : 'flat'} onpick={v => { if (v === 'round') s.turn!.curve = 1; else delete s.turn!.curve; }}
+          options={[{ id: 'flat', label: 'Flat' }, { id: 'round', label: 'Round' }]} />
+        <p class="note">Round: the face moves more than the outline as it turns, like a real head.</p>
         <div class="row-buttons"><button onclick={() => delete s.turn}>It isn't the head</button></div>
       {:else if !head}
         <h4>Turns in 3D</h4>

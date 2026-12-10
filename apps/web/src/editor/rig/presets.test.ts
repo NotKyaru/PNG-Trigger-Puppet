@@ -18,6 +18,21 @@ describe('moves-like presets', () => {
     expect(detectPreset(s)).toEqual({ name: 'hair', amount: 1 });
   });
 
+  it('a newly picked hair, tail or cloth bends; a new amount keeps the bend; still parts never bend', () => {
+    const s = newSprite('x', 'x.png', ['idle']);
+    applyPreset(s, 'hair', 1);
+    expect(s.bend).toBe(1);
+    s.bend = 0.3; // set by hand
+    applyPreset(s, 'hair', 0.5);
+    expect(s.bend).toBe(0.3);
+    applyPreset(s, 'chain', 1);
+    expect(s.bend).toBeUndefined();
+    applyPreset(s, 'cloth', 1);
+    expect([s.bend, detectPreset(s)?.name]).toEqual([0.6, 'cloth']); // bend isn't part of what a preset is recognised by
+    applyPreset(s, 'none', 1);
+    expect(s.bend).toBeUndefined();
+  });
+
   it('hand-tuned physics read as custom', () => {
     const s = newSprite('x', 'x.png', ['idle']);
     applyPreset(s, 'chain', 1);

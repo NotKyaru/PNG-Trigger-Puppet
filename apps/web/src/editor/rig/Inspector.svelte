@@ -122,6 +122,11 @@
         </label>
       {/each}
       <label class="check" title="Chains, hair, tails: follow-through tilts it instead of pulling it off the pivot"><input type="checkbox" bind:checked={s.pin} /> Stay attached at the pivot (swing only)</label>
+      <label class="row" title="0: swings stiffly. 1: bends along its length from where it hangs, the tip trailing">
+        <span>Bend</span>
+        <input type="range" min="0" max="1" step="0.05" value={s.bend ?? 0} oninput={e => { const v = Number(e.currentTarget.value); if (v) s.bend = v; else delete s.bend; }} />
+        <output>{Math.round((s.bend ?? 0) * 100)}%</output>
+      </label>
     </details>
 
     <details bind:open={open.placement}>
@@ -194,7 +199,7 @@
     <details bind:open={open.turn}>
       <summary>3D turn and face</summary>
       <label class="check" title="A head: it turns with the mouse and sways a little by itself; the parts that follow it slide by their depth">
-        <input type="checkbox" checked={!!s.turn} onchange={e => { if (e.currentTarget.checked) s.turn = { x: 15, y: 8 }; else delete s.turn; }} /> Turns in 3D (a head)
+        <input type="checkbox" checked={!!s.turn} onchange={e => { if (e.currentTarget.checked) s.turn = { x: 15, y: 8, curve: 1 }; else delete s.turn; }} /> Turns in 3D (a head)
       </label>
       {#if s.turn}
         <label class="row" title="Degrees at full mouse lean">
@@ -206,6 +211,11 @@
           <span>Up/down</span>
           <input type="range" min="0" max="30" step="1" bind:value={s.turn.y} />
           <output>{s.turn.y}°</output>
+        </label>
+        <label class="row" title="0: turns as a flat card. 1: as a round head, its middle moving more than its edges, and the parts on it with it">
+          <span>Round</span>
+          <input type="range" min="0" max="1" step="0.05" value={s.turn.curve ?? 0} oninput={e => { const v = Number(e.currentTarget.value); if (v) s.turn!.curve = v; else delete s.turn!.curve; }} />
+          <output>{Math.round((s.turn.curve ?? 0) * 100)}%</output>
         </label>
       {/if}
       {#if carried}

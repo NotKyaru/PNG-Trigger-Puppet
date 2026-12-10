@@ -15,7 +15,9 @@ For a step-by-step setup and answers to common problems, open **Advanced guide**
   hotkey that fade in and out. **Blinking** (for models with open and closed eyes) picks a
   quick swap or a soft close.
 - **Edit model**: click a part to choose how it moves, when it shows (mouths, eyes, muzzle flash) and whether it
-  sits in front or behind. One part can be the **head**, which turns in 3D with the mouse: making it the head
+  sits in front or behind. Swinging parts can be **Stiff** or **Bendy** (bending along their length; Hair, Tail
+  and Cloth start bendy). One part can be the **head**, which turns in 3D with the mouse, as a **Flat** card or a
+  **Round** shape (new heads start round: the face moves more than the outline): making it the head
   brings the parts drawn on it along, and each of them gets **Where on the head is it?** (Not on it, Behind, Level,
   Face, In front), guessed from its name and whether it is drawn in front of the head. **Face part** makes a part
   **Pupils** (they look where the head looks, a step ahead of it, and dart around; picked inside the open eyes drawn
@@ -62,13 +64,15 @@ Bouncy, Wobble) with an amount. Presets only fill in the physics fields, so a pa
 fine-tune it. Below that:
 
 - **Fine-tune physics**: follow-through, springiness, tilt when trailing sideways or up/down (the talk hop) and
-  its limit, squash, wobble, and staying attached at the pivot.
+  its limit, squash, wobble, staying attached at the pivot, and **Bend** (from swinging stiffly to bending along
+  its length).
 - **Placement**: position, rotation, scale, stack order, pivot.
 - **Visibility**: a hotkey; only while an action is held; only while talking or quiet; only while the eyes are
   open or closed (the whole model blinks together); mask its children.
 - **Reacts to**: extra lean and recoil, or ignoring the talk hop.
 - **3D turn (test)**: **Turns in 3D** makes a part a head: it turns with the mouse (as much as the pose leans) and
-  sways a little by itself. The parts that follow it get a **Depth**: front hair far forward, eyes a little, back
+  sways a little by itself; **Round** turns it as a round shape instead of a flat card. The parts that follow it
+  get a **Depth**: front hair far forward, eyes a little, back
   hair behind (negative). Front parts slide toward the turn and back parts away, so the head looks like it turns.
 - **Drawings**: images a part can switch between, such as an open and a closed hand. Add one from a file, or turn
   another part (a layer drawn separately in the PSD) into a drawing. **Blinks now and then** closes it every 2–6 s

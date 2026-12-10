@@ -115,6 +115,12 @@ describe('loadModel', () => {
     expect(problems(() => loadModel(v2({ sprites: [{ id: 'eye', images: [{ src: 'e.png' }], look: 5 }] })))).toContain('sprite 1 "eye": "look" must be {x, y} in px');
   });
 
+  it('reads bends and round heads, which are optional', () => {
+    const m = loadModel(v2({ sprites: [{ id: 'hair', images: [{ src: 'h.png' }], bend: 0.8 }, { id: 'head', images: [{ src: 'f.png' }], turn: { x: 20, curve: 0.5 } }] }));
+    expect([m.sprites[0].bend, m.sprites[1].turn, m.sprites[1].bend, m.sprites[0].turn]).toEqual([0.8, { x: 20, y: 8, curve: 0.5 }, undefined, undefined]);
+    expect(problems(() => loadModel(v2({ sprites: [{ id: 'hair', images: [{ src: 'h.png' }], bend: 2 }] })))).toContain('sprite 1 "hair": "bend" must be a number from 0 to 1');
+  });
+
   it('reads liveliness and soft blink', () => {
     expect(loadModel(v2({ motion: { lively: 1.6, softBlink: true } })).motion).toMatchObject({ lively: 1.6, softBlink: true });
     expect(problems(() => loadModel(v2({ motion: { lively: 3 } })))).toContain('motion "lively" must be a number from 0 to 2');

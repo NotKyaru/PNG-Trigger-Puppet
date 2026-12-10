@@ -41,8 +41,8 @@ can change any of it in **Edit model** → **Where on the head is it?**
 - **Keep the face off the head layer.** Eyes, mouth, brows and blush each on their own layer; they are what moves.
 - **Draw whole eyeballs.** Pupils slide inside the eye whites, so draw the whole pupil and iris, not only the part
   the lids leave visible; the whites clip them.
-- **Split more for more life.** Side locks of hair, a hat, earrings: each one can move on its own (hair swings,
-  the hat sits in front, and so on).
+- **Split more for more life.** Side locks of hair, a hat, earrings: each one can move on its own (hair swings
+  and bends along its length, the hat sits in front, and so on). Long, separate locks bend best.
 - **Hidden layers are the alternates.** Closed eyes and an open mouth stay hidden in the file; the app shows them
   for the blink and while talking.
 - **Merge effects first.** Layer effects (shadow, stroke, glow), clipping masks, layer masks and blend modes other

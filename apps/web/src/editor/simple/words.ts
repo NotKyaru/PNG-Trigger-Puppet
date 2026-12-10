@@ -79,7 +79,7 @@ export function setPartType(s: Sprite, t: PartType) {
   if (t === 'head' || t === 'pupils' || t === 'brows') {
     setShowWhen(s, t === 'pupils' ? 'open' : 'always'); // pupils close with the eyes
     applyPreset(s, 'none', 1);
-    if (t === 'head') s.turn ??= { x: 15, y: 8 };
+    if (t === 'head') s.turn ??= { x: 15, y: 8, curve: 1 };
     if (t === 'pupils') s.look ??= { x: 8, y: 4 };
     if (t === 'brows') s.brow ??= 12;
     return;

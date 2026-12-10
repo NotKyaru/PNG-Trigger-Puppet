@@ -36,7 +36,15 @@ export interface SpriteFrame {
   frame: number;
   /** Opacity from the state's animation. */
   alpha: number;
+  /**
+   * When the drawing bends or curves instead of staying flat: where a GRID×GRID grid over its px goes, row by row
+   * (x, y pairs, in px of the drawing; m still places them).
+   */
+  pts?: number[];
 }
+
+/** Points per side of the grid a bent or curved drawing is drawn with. */
+export const GRID = 10;
 
 export interface Frame {
   /** Active state id (null when no state matches and the first pose is shown). */
@@ -100,6 +108,26 @@ export function turnAt(p: [number, number], z: number, yaw: number, pitch: numbe
   return [a, b, c, d, o[0] - a * p[0] - c * p[1], o[1] - b * p[0] - d * p[1]];
 }
 
+/** A GRID×GRID grid over a w×h drawing, each point moved by `at`. */
+function grid(w: number, h: number, at: (x: number, y: number) => [number, number]) {
+  const out: number[] = [];
+  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) out.push(...at((i * w) / (GRID - 1), (j * h) / (GRID - 1)));
+  return out;
+}
+
+/** The flat matrix closest to a bent grid over a w×h drawing (least squares): drawing px to where they went. */
+export function fit(pts: number[], w: number, h: number): Mat {
+  // the grid is regular, so x and y are uncorrelated around its middle: each output is a mean plus two slopes
+  const n = GRID * GRID, mx = w / 2, my = h / 2;
+  let sX = 0, sY = 0, xx = 0, yy = 0, Xx = 0, Xy = 0, Yx = 0, Yy = 0;
+  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+    const x = (i * w) / (GRID - 1) - mx, y = (j * h) / (GRID - 1) - my, k = 2 * (j * GRID + i), X = pts[k], Y = pts[k + 1];
+    sX += X; sY += Y; xx += x * x; yy += y * y; Xx += X * x; Xy += X * y; Yx += Y * x; Yy += Y * y;
+  }
+  const a = xx ? Xx / xx : 1, c = yy ? Xy / yy : 0, b = xx ? Yx / xx : 0, d = yy ? Yy / yy : 1;
+  return [a, b, c, d, sX / n - a * mx - c * my, sY / n - b * mx - d * my];
+}
+
 /** How long a state's animation runs: its duration, or up to its last key if that's later. */
 export function clipLength(state: State) {
   const last = Math.max(0, ...Object.values(state.keys ?? {}).flatMap(l => l.map(k => k.t)));
@@ -158,7 +186,7 @@ export function drawingAt(keys: Key[] | undefined, t: number) {
   return img;
 }
 
-interface Body { p: [number, number]; v: [number, number]; last: [number, number] | null }
+interface Body { p: [number, number]; v: [number, number]; last: [number, number] | null; slow?: number }
 
 export class Engine {
   private prev: Input | null = null;
@@ -210,6 +238,8 @@ export class Engine {
   private byId = new Map<string, Sprite>();
   /** Per sprite id: the part turning in 3D that carries it (itself, or the nearest parent with `turn`). */
   private turnRoot = new Map<string, Sprite>();
+  /** Parts other parts are clipped to: they stay flat sprites (a clip can't follow a bent grid), fitted to their bend. */
+  private clips = new Set<string>();
   private wasStill = false;
   private art: Art = { sizes: {} };
   /** The state whose animation plays, and when it started. */
@@ -234,6 +264,7 @@ export class Engine {
       const r = s.turn ? s : s.parent ? this.turnRoot.get(s.parent) : undefined;
       if (r) this.turnRoot.set(s.id, r);
     }
+    this.clips = new Set(model.sprites.filter(s => s.mask).map(s => s.id));
     for (const id of [...this.bodies.keys()]) if (!byId.has(id)) this.bodies.delete(id);
     this.looks = model.sprites.some(s => s.look);
   }
@@ -503,6 +534,8 @@ export class Engine {
     const turnY = clamp(this.leanY * follow + sway * 0.25 * (0.7 * Math.sin(t * 0.41 + 0.6) + 0.3 * Math.sin(t * 1.13 + 2.9)) + gy * this.glanceAmp);
     /** Per turning part: its turn for a layer at depth z, in moved (world) space. */
     const turns = new Map<string, (z: number) => Mat>();
+    /** Per head with a curve: what its parts need to turn as a round shape. */
+    const curves = new Map<string, { turnZ: (z: number) => Mat; Wi: Mat; cx: number; cy: number; rx: number; ry: number; B: number; c: number }>();
     const world = new Map<string, Mat>();
     const out: Record<string, SpriteFrame> = {};
     this.order.forEach((sp, i) => {
@@ -512,7 +545,8 @@ export class Engine {
       if (turn && sp.parent) parent = mul(turn(sp.depth ?? 0), mul(invert(turn(this.byId.get(sp.parent)?.depth ?? 0)), parent));
       const O = this.origin(sp);
       // the sprite's own motion around its pivot: extra lean, extra kick, wobble
-      let lx = 0, ly = 0, lr = 0;
+      let lx = 0, ly = 0, lr = 0, wr = 0; // wr: the wobble's turn, which a bendy part bends by instead
+      const bendy = !!sp.bend && !still;
       if (!still) {
         const f = follow * sp.lean, r = this.recoil * sp.recoil;
         lx = dir * aimX * lean.x * f * k;
@@ -521,7 +555,8 @@ export class Engine {
         const wob = sp.wobble, ph = 2 * Math.PI * wob.speed * t + i * 1.3;
         lx += wob.x * Math.sin(ph);
         ly += wob.y * Math.sin(ph + 1.6);
-        lr += wob.rot * Math.sin(ph);
+        wr = wob.rot * Math.sin(ph);
+        if (!bendy) lr += wr;
         if (sp.look) { lx += dir * eyeX * sp.look.x; ly += eyeY * sp.look.y; }
         if (sp.brow) ly -= browUp * sp.brow;
       }
@@ -548,7 +583,10 @@ export class Engine {
       const dx = b.p[0] - target[0], dy = b.p[1] - target[1];
       const tilt = clamp((sp.rotDrag * dx + sp.rotDragY * dy) / 10, sp.rotLimit);
       const sq = 1 + clamp((-vy * sp.squash) / 3000, 0.3);
-      if (sp.pin) W = mul(about(target[0], target[1], mul(rotate(tilt), scale(1 / sq, sq))), W);
+      // a bendy part's tip trails its root's swing a little: that whip makes the bend an S now and then
+      b.slow = b.slow === undefined ? tilt + wr : b.slow + (tilt + wr - b.slow) * (1 - Math.exp(-dt / 0.15));
+      if (bendy) W = mul(about(target[0], target[1], scale(1 / sq, sq)), W); // the swing and lag become the bend
+      else if (sp.pin) W = mul(about(target[0], target[1], mul(rotate(tilt), scale(1 / sq, sq))), W);
       else if (dx || dy || tilt || sq !== 1)
         W = mul(about(b.p[0], b.p[1], mul(rotate(tilt), scale(1 / sq, sq))), mul(translate(dx, dy), W));
 
@@ -558,7 +596,12 @@ export class Engine {
         const f = 3 * Math.max(size[0], size[1]) * sp.scale, yaw = dir * sp.turn.x * turnX, pitch = sp.turn.y * turnY;
         const turnZ = (z: number) => mul(Wr, mul(turnAt(O, z, yaw, pitch, f), Wi));
         turns.set(sp.id, turnZ);
-        W = turnZ(sp.depth ?? 0);
+        if (sp.turn.curve) {
+          const c = apply(this.rest(sp), size[0] / 2, size[1] / 2), rx = (size[0] * sp.scale) / 2, ry = (size[1] * sp.scale) / 2;
+          curves.set(sp.id, { turnZ, Wi, cx: c[0], cy: c[1], rx, ry, B: (0.5 * (rx + ry)) / 2, c: sp.turn.curve });
+        }
+        W = mul(turnZ(sp.depth ?? 0), W); // the turn, on top of how it moves now
+
       }
       world.set(sp.id, W);
       const n = sp.images.length;
@@ -571,17 +614,55 @@ export class Engine {
       if (sp.eyes === 'open' && soft && shut > 0) sy *= 1 - 0.75 * Math.min(1, shut / 0.6);
       const size = this.art.sizes[sp.id] ?? [0, 0];
       const open = sy === 1 ? ID : about(size[0] / 2, sp.talk === 'talking' ? 0 : size[1] * 0.75, scale(1, sy));
+      const m = mul(W, mul(this.rest(sp), mul(translate(d.dx, d.dy), open)));
+
+      // bends: each point turns around the hang point by more the further along it is, and lags more toward the tip
+      let bendAt: ((x: number, y: number) => [number, number]) | null = null;
+      if (bendy && size[0] && size[1]) {
+        // shortcut: the grid is the first drawing's size; a bendy part whose drawings differ in size bends a little off
+        const o = [(sp.origin?.[0] ?? size[0] / 2) - d.dx, (sp.origin?.[1] ?? size[1] / 2) - d.dy];
+        let ax = size[0] / 2 - o[0], ay = size[1] / 2 - o[1]; // from the hang point toward the drawing's middle
+        const len = Math.hypot(ax, ay);
+        if (len < 0.05 * Math.max(size[0], size[1])) { ax = 0; ay = 1; } else { ax /= len; ay /= len; } // hung by the middle: down
+        const L = Math.max(1, ...[[0, 0], [size[0], 0], [0, size[1]], [size[0], size[1]]].map(([x, y]) => (x - o[0]) * ax + (y - o[1]) * ay));
+        const lag = sp.pin ? [0, 0] : apply(invert([m[0], m[1], m[2], m[3], 0, 0]), dx, dy);
+        const k = sp.bend!, th0 = tilt + wr, slow = b.slow;
+        bendAt = (x, y) => {
+          const rx = x - o[0], ry = y - o[1], u = Math.max(0, Math.min(1, (rx * ax + ry * ay) / L));
+          const th = (th0 * (1 - k + k * u) + k * (slow - th0) * u * u) * RAD, c = Math.cos(th), s = Math.sin(th);
+          return [o[0] + rx * c - ry * s + lag[0] * u, o[1] + rx * s + ry * c + lag[1] * u];
+        };
+      }
+      // on a curved head: each point turned at its own depth on the round shape, not with the flat card's turn. Parts
+      // on it rise with the dome and sink toward its outline, so the far eye squeezes in and can't slide off the face.
+      // Parts behind the head stay flat cards.
+      let curveAt: ((x: number, y: number) => [number, number]) | null = null;
+      const cv = curves.get(this.turnRoot.get(sp.id)?.id ?? '');
+      if (cv && (sp.depth ?? 0) >= 0 && size[0] && size[1]) {
+        const z0 = sp.depth ?? 0, flat = mul(invert(cv.turnZ(z0)), m), back = invert(m);
+        curveAt = (x, y) => {
+          const w0 = apply(flat, x, y), q = apply(cv.Wi, w0[0], w0[1]);
+          const ex = (q[0] - cv.cx) / cv.rx, ey = (q[1] - cv.cy) / cv.ry;
+          const dome = Math.sqrt(Math.max(0, 1 - ex * ex - ey * ey));
+          const wv = apply(cv.turnZ((1 - cv.c) * z0 + cv.c * dome * (z0 + cv.B)), w0[0], w0[1]); // the flat turn, at this point's depth
+          return apply(back, wv[0], wv[1]);
+        };
+      }
       let fade = (!sp.while || held(sp.while)) && (!sp.toggle || (this.toggles.get(sp.toggle) ?? true)) ? 1 : 0;
       if ((sp.toggle || (sp.while && sp.while !== FIRE_ACTION)) && fadeIn > 0) {
         const was = this.fades.get(sp.id) ?? fade;
         fade = was + Math.max(-dt / fadeIn, Math.min(dt / fadeIn, fade - was));
       }
       this.fades.set(sp.id, fade);
+      let pts = bendAt || curveAt ? grid(size[0], size[1], (x, y) => { let p: [number, number] = [x, y]; if (bendAt) p = bendAt(...p); if (curveAt) p = curveAt(...p); return p; }) : undefined;
+      let mm = m;
+      if (pts && this.clips.has(sp.id)) { mm = mul(m, fit(pts, size[0], size[1])); pts = undefined; }
       out[sp.id] = {
         visible: fade > 0 && sp.show.includes(pose) && (!sp.talk || (sp.talk === 'talking') === talking) && (!sp.eyes || (sp.eyes === 'closed') === shutNow),
-        m: mul(W, mul(this.rest(sp), mul(translate(d.dx, d.dy), open))),
+        m: mm,
         frame,
         alpha: key.a * fade,
+        ...(pts ? { pts } : {}),
       };
     });
 

@@ -1,7 +1,7 @@
 // Draws a model with WebGL (PixiJS): the OBS page, the panel's preview and the Rig editor all use it.
 // It only places images: the engine decides every sprite's matrix, visibility and drawing.
-import { Application, Container, Matrix, Sprite as PixiSprite, Texture } from 'pixi.js';
-import type { Art, Frame } from '../engine/engine';
+import { Application, Container, Matrix, MeshPlane, Sprite as PixiSprite, Texture, type PlaneGeometry } from 'pixi.js';
+import { GRID, type Art, type Frame } from '../engine/engine';
 import type { Model } from '../model/format';
 
 export interface Camera {
@@ -30,7 +30,27 @@ export interface Rig {
   destroy(): void;
 }
 
-interface Drawn { sprite: PixiSprite; frames: Texture[]; images: HTMLImageElement[]; shown: number; mask?: PixiSprite }
+/** A part as drawn: a flat sprite, or a mesh for parts that bend or sit on a curved head. */
+type Piece = PixiSprite | MeshPlane;
+interface Drawn { sprite: Piece; frames: Texture[]; images: HTMLImageElement[]; shown: number; mask?: PixiSprite }
+
+/** Whether a part can bend or curve: it bends, or a part it follows turns as a round shape. */
+function bends(m: Model, id: string) {
+  const byId = new Map(m.sprites.map(s => [s.id, s]));
+  const s = byId.get(id);
+  if (s?.bend) return true;
+  for (let p = s, n = 0; p && n < 256; p = p.parent ? byId.get(p.parent) : undefined, n++) if (p.turn?.curve) return true;
+  return false;
+}
+const piece = (texture: Texture, mesh: boolean): Piece => (mesh ? new MeshPlane({ texture, verticesX: GRID, verticesY: GRID }) : new PixiSprite(texture));
+const bent = new WeakSet<Piece>();
+/** A mesh's grid: bent or curved, or back to flat as drawn. */
+function shape(p: Piece, pts: number[] | undefined) {
+  if (!(p instanceof MeshPlane)) return;
+  if (pts) { p.geometry.positions = new Float32Array(pts); bent.add(p); }
+  else if (bent.delete(p)) (p.geometry as PlaneGeometry).build({});
+}
+
 
 function loadImage(url: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
@@ -88,7 +108,7 @@ export async function createRig(el: HTMLElement, imageUrl: (src: string, version
       // mipmaps: art drawn far smaller than its file (a PSD-sized model in an OBS corner) stays smooth instead of shimmering
       const frames = images[i].map(img => Texture.from({ resource: img, autoGenerateMipmaps: true }, true));
       sizes[s.id] = [frames[0].width, frames[0].height];
-      const sprite = new PixiSprite(frames[0]);
+      const sprite = piece(frames[0], bends(m, s.id));
       art.addChild(sprite);
       drawn.set(s.id, { sprite, frames, images: images[i], shown: 0 });
     });
@@ -112,7 +132,7 @@ export async function createRig(el: HTMLElement, imageUrl: (src: string, version
     get view() { return scale; },
     async setModel(m, version) {
       model = m;
-      const key = JSON.stringify([version, m.sprites.map(s => [s.id, s.images.map(d => d.src), s.mask, s.parent])]);
+      const key = JSON.stringify([version, m.sprites.map(s => [s.id, s.images.map(d => d.src), s.mask, s.parent, bends(m, s.id)])]);
       if (key !== builtKey) await build(m, version, key);
       for (const s of m.sprites) { const d = drawn.get(s.id); if (d) d.sprite.zIndex = s.z; }
       size = artInfo.canvas ?? size;
@@ -149,9 +169,10 @@ export async function createRig(el: HTMLElement, imageUrl: (src: string, version
         d.sprite.setFromMatrix(m);
         d.shown = d.frames[f.frame] ? f.frame : 0;
         d.sprite.texture = d.frames[d.shown];
+        shape(d.sprite, f.pts);
         if (d.mask) {
           const p = frame.sprites[byId.get(id)?.parent ?? ''];
-          if (p) d.mask.setFromMatrix(new Matrix(...p.m));
+          if (p) d.mask.setFromMatrix(new Matrix(...p.m)); // a clip part comes flat: the engine fits its bend into m
         }
       }
       app.render();

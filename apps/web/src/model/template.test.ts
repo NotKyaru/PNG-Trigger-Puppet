@@ -18,7 +18,7 @@ describe('the artist template', () => {
   it('imports with a head that turns, the face and hair on it at their depths, eyes and mouths set up', () => {
     const { model, sizes, get, warnings } = imported();
     const head = get('head');
-    expect(head.turn).toEqual({ x: 15, y: 8 });
+    expect(head.turn).toEqual({ x: 15, y: 8, curve: 1 });
     const place = (id: string) => placeOf(model, get(id), head, sizes);
     expect(['back-hair', 'ears', 'blush', 'eyes-open', 'pupils', 'eyes-closed', 'mouth-closed', 'mouth-open', 'brows', 'bangs'].map(id => [id, place(id)])).toEqual([
       ['back-hair', 'back'], ['ears', 'level'], ['blush', 'face'], ['eyes-open', 'face'], ['pupils', 'face'], ['eyes-closed', 'face'],

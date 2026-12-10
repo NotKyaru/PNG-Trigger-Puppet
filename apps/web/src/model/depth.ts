@@ -77,7 +77,7 @@ export function fillDepths(model: Model, head: Sprite, sizes: Sizes) {
  * mostly over it (back hair) come onto it, and the parts on it get a guessed depth. Their art doesn't move.
  */
 export function makeHead(model: Model, head: Sprite, sizes: Sizes) {
-  head.turn ??= { x: 15, y: 8 };
+  head.turn ??= { x: 15, y: 8, curve: 1 };
   const box = (s: Sprite) => boxOf(s, sizes);
   const H = box(head), mx = (H.r - H.l) * 0.1, my = (H.b - H.t) * 0.1;
   for (const s of model.sprites) {

@@ -82,15 +82,18 @@ export interface Sprite {
   pin: boolean;
   /**
    * Turns in 3D, like a head: at full mouse lean up to x degrees left/right and y degrees up/down, plus a slow
-   * sway of its own. The parts it carries slide by their depth.
+   * sway of its own. The parts it carries slide by their depth. curve (0..1): it turns as a round shape, not a flat
+   * card: its middle moves more than its edges, and so do the parts on it.
    */
-  turn?: { x: number; y: number };
+  turn?: { x: number; y: number; curve?: number };
   /** Inside a part that turns: how far in front of it (negative: behind), in canvas px. */
   depth?: number;
   /** Pupils: how far they look around (where the head looks, glances, small darts), in px each way. */
   look?: { x: number; y: number };
   /** Brows: how far they lift with your voice, in px (they dip a little while an action is on). */
   brow?: number;
+  /** A part that swings (follow-through, wobble): 0 = swings stiffly, 1 = bends along its length from the hang point. */
+  bend?: number;
 }
 
 /**
@@ -295,12 +298,16 @@ export function loadModel(doc: unknown): Model {
     else if (s.eyes !== undefined) problems.push(`${where}: "eyes" must be "open" or "closed"`);
     const toggle = optId(s.toggle, `${where}: "toggle"`);
     if (toggle) sprite.toggle = toggle;
-    if (isObj(s.turn)) sprite.turn = { x: num(s.turn.x, 15, `${where}: turn "x"`, 0, 60), y: num(s.turn.y, 8, `${where}: turn "y"`, 0, 60) };
+    if (isObj(s.turn)) {
+      sprite.turn = { x: num(s.turn.x, 15, `${where}: turn "x"`, 0, 60), y: num(s.turn.y, 8, `${where}: turn "y"`, 0, 60) };
+      if (s.turn.curve !== undefined) sprite.turn.curve = num(s.turn.curve, 0, `${where}: turn "curve"`, 0, 1);
+    }
     else if (s.turn !== undefined) problems.push(`${where}: "turn" must be {x, y} in degrees`);
     if (s.depth !== undefined) sprite.depth = num(s.depth, 0, `${where}: "depth"`, -10000, 10000);
     if (isObj(s.look)) sprite.look = { x: num(s.look.x, 8, `${where}: look "x"`, 0, 1000), y: num(s.look.y, 4, `${where}: look "y"`, 0, 1000) };
     else if (s.look !== undefined) problems.push(`${where}: "look" must be {x, y} in px`);
     if (s.brow !== undefined) sprite.brow = num(s.brow, 12, `${where}: "brow"`, 0, 1000);
+    if (s.bend !== undefined) sprite.bend = num(s.bend, 0, `${where}: "bend"`, 0, 1);
     sprites.push(sprite);
   });
   const byId = new Map(sprites.map(s => [s.id, s]));

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { meddy } from '../test/meddy';
 import { loadModel, loadProfile, newSprite, type Key, type Model, type Profile, type Sprite } from '../model/format';
-import { apply, Engine, mul, sampleKeys, turnAt, type Frame, type Input, type Mat } from './engine';
+import { apply, Engine, fit, GRID, mul, sampleKeys, turnAt, type Frame, type Input, type Mat } from './engine';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 
@@ -561,6 +561,18 @@ describe('3D turn', () => {
     expect(depthOnly.step().sprites.hat.m).toEqual(plain.step().sprites.hat.m);
   });
 
+  it('a head that turns still moves with the body, and so do the parts on it', () => {
+    const lean = (head: Partial<Sprite>) => {
+      const r = rig({ head, hat: { depth: 50 } });
+      r.hold('aim').step();
+      r.move(300);
+      const f = r.step();
+      return [pivot(f, 'head'), pivot(f, 'hat')];
+    };
+    const [head, hat] = lean({}), [head2, hat2] = lean({ turn: { x: 0.001, y: 0.001 } }); // all but no turn
+    for (const c of [0, 1]) { expect(head2[c]).toBeCloseTo(head[c], 1); expect(hat2[c]).toBeCloseTo(hat[c], 1); }
+  });
+
   it('sways a little on its own while nothing moves', () => {
     const r = rig(turned), xs: number[] = [];
     for (let i = 0; i < 300; i++) { const f = r.step(16); xs.push(pivot(f, 'hat')[0] - pivot(f, 'head')[0]); }
@@ -692,5 +704,77 @@ describe('pupils, brows and fades', () => {
     const calm = rig();
     calm.tap('stickers');
     expect(calm.step().sprites.stickers.visible).toBe(false);
+  });
+});
+
+describe('bends and round heads', () => {
+  /** Where grid point (i, j) of a part is drawn: its bent point, or the flat one. */
+  const at = (f: Frame, id: string, i: number, j: number) => {
+    const s = f.sprites[id], x = (i * 100) / (GRID - 1), y = (j * 100) / (GRID - 1);
+    return s.pts ? apply(s.m, s.pts[2 * (j * GRID + i)], s.pts[2 * (j * GRID + i) + 1]) : apply(s.m, x, y);
+  };
+  const deg = (a: [number, number], b: [number, number]) => (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI;
+  const hair = { drag: 0.7, spring: 0.25, rotDrag: -3, rotLimit: 12, pin: true, origin: [50, 0] as [number, number] };
+
+  it('a bendy part bends from where it hangs: the root keeps its angle, the tip swings', () => {
+    const swing = (bend?: number) => {
+      const r = rig({ tail: { ...hair, bend } });
+      r.hold('aim').step();
+      r.move(600);
+      let f = r.step();
+      for (let i = 0; i < 6; i++) f = r.step();
+      return { root: deg(at(f, 'tail', 5, 0), at(f, 'tail', 5, 1)), tip: deg(at(f, 'tail', 5, 8), at(f, 'tail', 5, 9)), bent: !!f.sprites.tail.pts };
+    };
+    const stiff = swing(), bendy = swing(1);
+    expect(stiff.bent).toBe(false);
+    expect(Math.abs(stiff.tip - stiff.root)).toBeLessThan(0.01); // a card: one angle
+    expect(Math.abs(stiff.root)).toBeGreaterThan(2); // it did swing
+    expect(Math.abs(bendy.root)).toBeLessThan(Math.abs(stiff.root) / 3); // the root barely turns
+    expect(Math.abs(bendy.tip - bendy.root)).toBeGreaterThan(2); // the tip does
+  });
+
+  it('a bendy part is drawn as drawn in the editor still view', () => {
+    const r = rig({ tail: { ...hair, bend: 1 } });
+    r.move(600);
+    expect(r.engine.update(r.now + 16, r.input, null, 1, true).sprites.tail.pts).toBeUndefined();
+  });
+
+  const round = (dx: number, curve?: number, mask = false) => {
+    const r = rig({ head: { turn: { x: 30, y: 0, ...(curve ? { curve } : {}) }, mask }, hat: { depth: 20, at: [450, 150] } }); // the hat right on the face
+    r.hold('aim').step();
+    r.move(dx);
+    let f = r.step();
+    for (let i = 0; i < 10; i++) f = r.step();
+    return f;
+  };
+
+  it('a round head turns its middle further than its edges, and the parts on it follow the dome', () => {
+    const flat = round(300), curved = round(300, 1);
+    const shift = (id: string, i: number) => at(curved, id, i, 4)[0] - at(flat, id, i, 4)[0];
+    expect(Math.abs(shift('head', 0))).toBeLessThan(0.5); // the outline stays where the flat turn puts it
+    expect(shift('head', 4)).toBeGreaterThan(2); // the middle moves further, the way it turns
+    expect(shift('hat', 4)).toBeGreaterThan(2);
+    expect(round(-300, 1).sprites.head.pts![2 * (4 * GRID + 4)]).toBeLessThan(curved.sprites.head.pts![2 * (4 * GRID + 4)]); // and the other way
+  });
+
+  it('a round head is the art as drawn in the editor still view', () => {
+    const r = rig({ head: { turn: { x: 30, y: 0, curve: 1 } }, hat: { depth: 20 } });
+    r.hold('aim').step();
+    r.move(300);
+    const f = r.engine.update(r.now + 16, r.input, null, 1, true);
+    expect([f.sprites.head.pts, f.sprites.hat.pts]).toEqual([undefined, undefined]);
+  });
+
+  it('a part others are clipped to stays a flat sprite, fitted to the curve', () => {
+    const f = round(300, 1, true), plain = round(300);
+    expect(f.sprites.head.pts).toBeUndefined();
+    expect(f.sprites.hat.pts).toBeDefined();
+    expect(pivot(f, 'head')[0] - pivot(plain, 'head')[0]).toBeGreaterThan(1); // its middle still moves with the dome
+  });
+
+  it('fits the flat matrix closest to a grid, exactly when the grid is flat', () => {
+    const A: Mat = [0.9, 0.2, -0.1, 1.1, 5, -7], pts: number[] = [];
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) pts.push(...apply(A, (i * 80) / (GRID - 1), (j * 40) / (GRID - 1)));
+    fit(pts, 80, 40).forEach((v, k) => expect(v).toBeCloseTo(A[k], 6));
   });
 });
