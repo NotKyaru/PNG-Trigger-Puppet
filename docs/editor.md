@@ -11,13 +11,16 @@ For a step-by-step setup and answers to common problems, open **Advanced guide**
 - **Main screen**: the model as OBS shows it, menus on the left (Model, Keys, Mic, Moves, OBS) and **Try it**
   buttons to test reload, aim, fire and talking without a game. **Moves** has **How alive it looks**: Calm keeps the
   plain motion; Normal and Lively add breathing, glances (for a head that turns in 3D), a mouth that opens with your
-  voice and a body that follows the head a moment later. **Blinking** (for models with open and closed eyes) picks a
+  voice, a body that follows the head a moment later, pupils and brows that move on their own and parts shown by a
+  hotkey that fade in and out. **Blinking** (for models with open and closed eyes) picks a
   quick swap or a soft close.
 - **Edit model**: click a part to choose how it moves, when it shows (mouths, eyes, muzzle flash) and whether it
   sits in front or behind. One part can be the **head**, which turns in 3D with the mouse: making it the head
   brings the parts drawn on it along, and each of them gets **Where on the head is it?** (Not on it, Behind, Level,
-  Face, In front), guessed from its name and whether it is drawn in front of the head.
-- **Guide**: the same choices, one part at a time, including where swinging parts hang from and **Head**. It opens
+  Face, In front), guessed from its name and whether it is drawn in front of the head. **Face part** makes a part
+  **Pupils** (they look where the head looks, a step ahead of it, and dart around; picked inside the open eyes drawn
+  around them, which then clip them) or **Brows** (they lift with a louder voice and dip while you aim or reload).
+- **Guide**: the same choices, one part at a time, including where swinging parts hang from, **Head**, **Pupils** and **Brows**. It opens
   by itself after importing a PSD or making a model from pictures.
 - **Model** → **Get a template for your artist** saves a layered PSD with the layers the import understands; see
   [artists.md](artists.md).

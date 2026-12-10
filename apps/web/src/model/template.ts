@@ -14,12 +14,13 @@ export const TEMPLATE_LAYERS: { name: string; ovals: Oval[]; hidden?: boolean; o
   { name: 'ears', ovals: [[672, 830, 55, 90, SKIN], [1328, 830, 55, 90, SKIN]] },
   { name: 'head', ovals: [[1000, 800, 330, 380, SKIN]] },
   { name: 'blush', ovals: [[820, 950, 70, 32, PINK], [1180, 950, 70, 32, PINK]], opacity: 0.6 },
-  { name: 'eyes open', ovals: [[850, 820, 62, 82, WHITE], [1150, 820, 62, 82, WHITE], [855, 835, 38, 52, DARK], [1145, 835, 38, 52, DARK]] },
+  { name: 'eyes open', ovals: [[850, 820, 62, 82, WHITE], [1150, 820, 62, 82, WHITE]] },
+  { name: 'pupils', ovals: [[855, 835, 38, 52, DARK], [1145, 835, 38, 52, DARK], [868, 812, 11, 11, WHITE], [1158, 812, 11, 11, WHITE]] },
   { name: 'eyes closed', hidden: true, ovals: [[850, 850, 66, 12, DARK], [1150, 850, 66, 12, DARK]] },
   { name: 'mouth closed', ovals: [[1000, 1020, 48, 9, RED]] },
   { name: 'mouth open', hidden: true, ovals: [[1000, 1030, 52, 40, RED]] },
   { name: 'brows', ovals: [[850, 700, 72, 13, DARK], [1150, 700, 72, 13, DARK]] },
-  { name: 'bangs', ovals: [[1000, 500, 380, 200, HAIR]] },
+  { name: 'bangs', ovals: [[1000, 480, 380, 190, HAIR]] },
 ];
 
 /** One layer: its ovals drawn smooth-edged, one over the other, cropped to them and placed on the canvas. */

@@ -20,11 +20,12 @@ Layers, from the bottom of the layers panel to the top, inside a group named `id
 | `ears` | the ears | level with the head |
 | `head` | the face and head shape **without** eyes, mouth or hair | the head itself |
 | `blush` | blush, cheek marks | face |
-| `eyes open` | the eyes | face |
+| `eyes open` | the whites of the eyes | face |
+| `pupils` | the pupils and their shine: they look around, clipped to the eye whites | face |
 | `eyes closed` | closed eyes, for the blink; leave it hidden | face |
 | `mouth closed` | the mouth while quiet | face |
 | `mouth open` | the mouth while talking; leave it hidden | face |
-| `brows` | eyebrows | face |
+| `brows` | eyebrows: they lift with the voice | face |
 | `bangs` | the hair in front | in front: slides the most |
 
 A layer named `head` (or `face`) becomes the head that turns. Layers drawn over it come onto it by themselves;
@@ -38,8 +39,10 @@ can change any of it in **Edit model** → **Where on the head is it?**
   Paint the forehead fully under the bangs, and skin under the eyes and mouth. Draw the back hair a bit wider than
   you would see it.
 - **Keep the face off the head layer.** Eyes, mouth, brows and blush each on their own layer; they are what moves.
-- **Split more for more life.** Pupils on their own layer, side locks of hair, a hat, earrings: each one can move on
-  its own (hair swings, the hat sits in front, and so on).
+- **Draw whole eyeballs.** Pupils slide inside the eye whites, so draw the whole pupil and iris, not only the part
+  the lids leave visible; the whites clip them.
+- **Split more for more life.** Side locks of hair, a hat, earrings: each one can move on its own (hair swings,
+  the hat sits in front, and so on).
 - **Hidden layers are the alternates.** Closed eyes and an open mouth stay hidden in the file; the app shows them
   for the blink and while talking.
 - **Merge effects first.** Layer effects (shadow, stroke, glow), clipping masks, layer masks and blend modes other

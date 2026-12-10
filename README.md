@@ -50,7 +50,8 @@ behaviour. Each layer becomes a part, cropped and placed where it is in the file
 anything it can't draw: layer effects, blend modes other than Normal, clipping and layer masks, adjustment layers.
 Merge or apply those before importing. When the artist sends a new version of the PSD, **Update art from PSD**
 swaps in the new pixels and keeps your rigging. A layer named `head` turns in 3D, carrying the face and hair
-drawn on it; layers named like `eyes closed` and `mouth open` are picked up for blinking and talking. For the
+drawn on it; layers named like `eyes closed`, `mouth open`, `pupils` and `brows` are picked up for blinking, talking, looking
+around and lifting. For the
 artist: **Model** → **Get a template for your artist**, and [docs/artists.md](docs/artists.md).
 
 **From a PNGTuber Plus save.** The `.save` has to include its images, as recent versions save them. Parts, hierarchy, physics, talking/blinking and costumes carry over. The physics are

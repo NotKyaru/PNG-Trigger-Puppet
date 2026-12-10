@@ -5,7 +5,7 @@
   import { app, problems, setAdvanced } from '../store.svelte';
   import type { Input } from '../../engine/engine';
   import type { Sprite } from '../../model/format';
-  import { canLeave, headFor, makeHead, placeOf, setPlace, within, type Place } from '../../model/depth';
+  import { canLeave, fitFace, headFor, makeHead, placeOf, setPlace, within, type Place } from '../../model/depth';
   import RigCanvas from '../rig/RigCanvas.svelte';
   import { rows } from '../rig/tree';
   import { applyPreset, detectPreset, maxAmount, PRESETS, type PresetName } from '../rig/presets';
@@ -13,7 +13,7 @@
   import Choice from './Choice.svelte';
   import Tip from './Tip.svelte';
   import TryIt from './TryIt.svelte';
-  import { pickOf, setShowWhen, showWhen, toFront } from './words';
+  import { pickOf, setPartType, setShowWhen, showWhen, toFront } from './words';
 
   const STRENGTH = { gentle: 0.5, normal: 1, strong: 1.5 };
 
@@ -49,6 +49,13 @@
   const toggleShow = (x: Sprite) => (x.show = x.show.includes(pose) ? x.show.filter(p => p !== pose) : [...x.show, pose]);
   function setMove(name: PresetName) {
     if (s) applyPreset(s, name, Math.min(preset && preset.name !== 'none' ? preset.amount : 1, maxAmount(name)));
+  }
+  /** Pupils look around, brows lift; fitted to the art when first picked. */
+  function setFace(x: Sprite, v: 'none' | 'pupils' | 'brows') {
+    if (v === 'none') { delete x.look; delete x.brow; return; }
+    const fresh = !x.look && x.brow === undefined;
+    setPartType(x, v);
+    if (fresh) fitFace(model, x, sizes);
   }
   function startTrying(on: boolean) {
     trying = on;
@@ -140,6 +147,14 @@
         <Choice label="Where on the head is it?" value={placeOf(model, s, head, sizes)} onpick={v => setPlace(model, s, head, v, sizes)}
           options={canLeave(model, s, head) ? [{ id: 'off', label: 'Not on it' }, ...PLACE_OPTIONS] : PLACE_OPTIONS} />
         <p class="note">Behind: back hair. Level: ears. Face: eyes, mouth, brows. In front: bangs, a nose. The further from the head, the more it slides as the head turns.</p>
+      {/if}
+
+      {#if !s.turn && (!head || within(model, s.id, head.id))}
+        <h4>Face part</h4>
+        <Choice label="Face part" value={s.look ? 'pupils' : s.brow !== undefined ? 'brows' : 'none'} onpick={v => setFace(s, v)}
+          options={[{ id: 'none', label: 'Neither' }, { id: 'pupils', label: 'Pupils' }, { id: 'brows', label: 'Brows' }]} />
+        {#if s.look}<p class="note">They look where the head looks, a step ahead of it, dart around a little and close with the eyes.</p>
+        {:else if s.brow !== undefined}<p class="note">They lift when you talk louder and dip a little while you aim or reload.</p>{/if}
       {/if}
 
       <h4>Front or back</h4>

@@ -5,7 +5,7 @@
   // Picking Head takes the parts drawn on it onto it, which reorders the list: the Guide skips parts it showed.
   import { app, imageUrl, problems, save, setAdvanced } from '../store.svelte';
   import type { Input } from '../../engine/engine';
-  import { makeHead } from '../../model/depth';
+  import { fitFace, makeHead } from '../../model/depth';
   import RigCanvas from '../rig/RigCanvas.svelte';
   import { rows } from '../rig/tree';
   import { TYPES } from './types';
@@ -45,7 +45,9 @@
 
   function pick(t: PartType) {
     if (!s) return;
+    const fresh = !s.look && s.brow === undefined;
     setPartType(s, t);
+    if (fresh && (t === 'pupils' || t === 'brows')) { const id = s.id; fitFace(model, s, sizes); i = order.indexOf(id); } // pupils may move into the eyes
     if (t === 'head') { const id = s.id; makeHead(model, s, sizes); i = order.indexOf(id); }
     if (!s.show.length) s.show = [pose]; // hidden in the PSD (a closed eye, an open mouth): now it has a job
     if (HANGS.includes(t)) { step = 'hang'; placed = false; } else next();

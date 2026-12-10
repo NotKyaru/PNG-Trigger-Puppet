@@ -20,13 +20,16 @@ describe('the artist template', () => {
     const head = get('head');
     expect(head.turn).toEqual({ x: 15, y: 8 });
     const place = (id: string) => placeOf(model, get(id), head, sizes);
-    expect(['back-hair', 'ears', 'blush', 'eyes-open', 'eyes-closed', 'mouth-closed', 'mouth-open', 'brows', 'bangs'].map(id => [id, place(id)])).toEqual([
-      ['back-hair', 'back'], ['ears', 'level'], ['blush', 'face'], ['eyes-open', 'face'], ['eyes-closed', 'face'],
+    expect(['back-hair', 'ears', 'blush', 'eyes-open', 'pupils', 'eyes-closed', 'mouth-closed', 'mouth-open', 'brows', 'bangs'].map(id => [id, place(id)])).toEqual([
+      ['back-hair', 'back'], ['ears', 'level'], ['blush', 'face'], ['eyes-open', 'face'], ['pupils', 'face'], ['eyes-closed', 'face'],
       ['mouth-closed', 'face'], ['mouth-open', 'face'], ['brows', 'face'], ['bangs', 'front'],
     ]);
     expect(get('body').parent).toBeUndefined();
     expect([get('eyes-open').eyes, get('eyes-closed').eyes, get('mouth-open').talk, get('mouth-closed').talk]).toEqual(['open', 'closed', 'talking', 'quiet']);
     expect(get('eyes-closed').show).toEqual(['idle']); // hidden in the file, shown for the blink
+    // pupils look around inside the eye whites, which clip them; brows lift by 3% of the head
+    expect([get('pupils').parent, get('pupils').eyes, get('eyes-open').mask, get('pupils').look]).toEqual(['idle-eyes-open', 'open', true, { x: 26, y: 12 }]);
+    expect(get('brows').brow).toBe(Math.round(0.03 * (sizes[head.id][0] + sizes[head.id][1]) / 2));
     expect(warnings.some(w => w.includes('hidden'))).toBe(false);
     expect(loadModel(JSON.parse(JSON.stringify(model)))).toEqual(model);
   });

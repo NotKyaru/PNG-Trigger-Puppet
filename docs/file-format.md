@@ -14,7 +14,7 @@ A model is a folder with `model.json` and its images. A `.puppet` file is that f
 | `poses` | pose names, in the order the preview buttons show them |
 | `sprites` | the parts, below |
 | `states` | pose rules, below; the first active one wins |
-| `motion` | `lean` amounts `{x, y, rot}`; `aimReturn`, how fast the lean drifts back; `smooth`, seconds the lean lags the mouse; `talkBounce`, the hop in px when you start talking; `lively`, 0 (calm: the plain motion) to 2, how much it glances, breathes, opens its mouth with your voice and lets the body lag the head (default 1); `softBlink`, open eyes close smoothly |
+| `motion` | `lean` amounts `{x, y, rot}`; `aimReturn`, how fast the lean drifts back; `smooth`, seconds the lean lags the mouse; `talkBounce`, the hop in px when you start talking; `lively`, 0 (calm: the plain motion) to 2, how much it glances, breathes, opens its mouth with your voice, lets the body lag the head, moves pupils and brows on their own and fades parts a hotkey or a held action shows (default 1); `softBlink`, open eyes close smoothly |
 | `mirror` | flip the model horizontally |
 
 ### Sprite
@@ -35,6 +35,8 @@ A model is a folder with `model.json` and its images. A `.puppet` file is that f
 | `lean`, `recoil`, `ignoreBounce`, `pin` | reactions; stay attached at the pivot |
 | `turn` | turns in 3D like a head: `{x, y}`, degrees left/right and up/down at full mouse lean; it also sways a little by itself |
 | `depth` | inside a part with `turn`: canvas px in front of it (negative: behind), so it slides when the head turns |
+| `look` | pupils: `{x, y}`, px each way they look: where the head looks (or the mouse leans), glances and small darts |
+| `brow` | brows: px they lift at the loudest voice; they also lift when you start talking and dip a little while an action is on |
 
 ### State (pose rule)
 

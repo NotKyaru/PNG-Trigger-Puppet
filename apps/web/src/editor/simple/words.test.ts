@@ -107,6 +107,16 @@ describe('microphone setup', () => {
 });
 
 describe('the head (Guide)', () => {
+  it('pupils close with the eyes and look around; brows show always and lift; other types drop both', () => {
+    const s = demo().sprites[0];
+    setPartType(s, 'pupils');
+    expect([partType(s), s.eyes, s.look]).toEqual(['pupils', 'open', { x: 8, y: 4 }]);
+    setPartType(s, 'brows');
+    expect([partType(s), s.eyes, s.look, s.brow]).toEqual(['brows', undefined, undefined, 12]);
+    setPartType(s, 'open');
+    expect([partType(s), s.brow]).toEqual(['open', undefined]);
+  });
+
   it('is a still part that turns; any other type stops it turning', () => {
     const s = demo().sprites[0];
     setPartType(s, 'head');

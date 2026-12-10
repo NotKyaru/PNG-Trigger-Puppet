@@ -192,7 +192,7 @@
     </details>
 
     <details bind:open={open.turn}>
-      <summary>3D turn</summary>
+      <summary>3D turn and face</summary>
       <label class="check" title="A head: it turns with the mouse and sways a little by itself; the parts that follow it slide by their depth">
         <input type="checkbox" checked={!!s.turn} onchange={e => { if (e.currentTarget.checked) s.turn = { x: 15, y: 8 }; else delete s.turn; }} /> Turns in 3D (a head)
       </label>
@@ -216,6 +216,19 @@
         </label>
       {:else if !s.turn}
         <p class="hint">Depth works on parts that follow a part that turns in 3D.</p>
+      {/if}
+      <label class="check" title="Pupils: they look where the head looks (or the mouse leans), glance and dart around">
+        <input type="checkbox" checked={!!s.look} onchange={e => { if (e.currentTarget.checked) s.look = { x: 8, y: 4 }; else delete s.look; }} /> Looks around (pupils)
+      </label>
+      {#if s.look}
+        <label class="row" title="px each way"><span>Look x</span><input type="range" min="0" max="100" step="1" bind:value={s.look.x} /><output>{s.look.x}</output></label>
+        <label class="row" title="px each way"><span>Look y</span><input type="range" min="0" max="100" step="1" bind:value={s.look.y} /><output>{s.look.y}</output></label>
+      {/if}
+      <label class="check" title="Brows: they lift with a louder voice and for a moment when you start talking, and dip a little while an action is on">
+        <input type="checkbox" checked={s.brow !== undefined} onchange={e => { if (e.currentTarget.checked) s.brow = 12; else delete s.brow; }} /> Lifts with the voice (brows)
+      </label>
+      {#if s.brow !== undefined}
+        <label class="row" title="px at the loudest"><span>Lift</span><input type="range" min="0" max="100" step="1" bind:value={s.brow} /><output>{s.brow}</output></label>
       {/if}
     </details>
 

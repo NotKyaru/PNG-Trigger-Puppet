@@ -109,6 +109,12 @@ describe('loadModel', () => {
     expect(bad).toContain('"depth" must be a number');
   });
 
+  it('reads pupils and brows, which are optional', () => {
+    const m = loadModel(v2({ sprites: [{ id: 'eye', images: [{ src: 'e.png' }], look: { x: 6 } }, { id: 'brow', images: [{ src: 'b.png' }], brow: 9 }] }));
+    expect([m.sprites[0].look, m.sprites[1].brow, m.sprites[0].brow, m.sprites[1].look]).toEqual([{ x: 6, y: 4 }, 9, undefined, undefined]);
+    expect(problems(() => loadModel(v2({ sprites: [{ id: 'eye', images: [{ src: 'e.png' }], look: 5 }] })))).toContain('sprite 1 "eye": "look" must be {x, y} in px');
+  });
+
   it('reads liveliness and soft blink', () => {
     expect(loadModel(v2({ motion: { lively: 1.6, softBlink: true } })).motion).toMatchObject({ lively: 1.6, softBlink: true });
     expect(problems(() => loadModel(v2({ motion: { lively: 3 } })))).toContain('motion "lively" must be a number from 0 to 2');

@@ -1,6 +1,6 @@
 // A head that turns in 3D, as the simple screens and the PSD import set it up: which parts ride on the head and
-// where on it each one is (behind, level with it, on the face, sticking out in front), stored as the parts' depth.
-// Pure, unit-tested.
+// where on it each one is (behind, level with it, on the face, sticking out in front), stored as the parts' depth;
+// and how far pupils look and brows lift, fitted to the art. Pure, unit-tested.
 import type { Model, Sprite } from './format';
 
 /** Size of each part's first drawing, in px of the image. */
@@ -22,6 +22,11 @@ export function within(model: Model, id: string, ancestor: string) {
 
 const words = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
 const headSize = (head: Sprite, sizes: Sizes) => ((sizes[head.id]?.[0] ?? 0) + (sizes[head.id]?.[1] ?? 0)) / 2 * head.scale;
+/** Where a part's first drawing is on the canvas (rotation left out). */
+function boxOf(s: Sprite, sizes: Sizes) {
+  const [w, h] = sizes[s.id] ?? [0, 0];
+  return { l: s.at[0], t: s.at[1], r: s.at[0] + w * s.scale, b: s.at[1] + h * s.scale };
+}
 /** Parts that never come onto the head by themselves, even when drawn over it. */
 const NOT_HEAD = /\b(body|torso|chest|shoulders?|arms?|hands?|legs?|neck|gun|weapon)\b/;
 
@@ -73,10 +78,7 @@ export function fillDepths(model: Model, head: Sprite, sizes: Sizes) {
  */
 export function makeHead(model: Model, head: Sprite, sizes: Sizes) {
   head.turn ??= { x: 15, y: 8 };
-  const box = (s: Sprite) => {
-    const [w, h] = sizes[s.id] ?? [0, 0];
-    return { l: s.at[0], t: s.at[1], r: s.at[0] + w * s.scale, b: s.at[1] + h * s.scale };
-  };
+  const box = (s: Sprite) => boxOf(s, sizes);
   const H = box(head), mx = (H.r - H.l) * 0.1, my = (H.b - H.t) * 0.1;
   for (const s of model.sprites) {
     if (s === head || s.turn || s.parent !== head.parent || !sizes[s.id] || NOT_HEAD.test(words(s.id))) continue;
@@ -87,4 +89,30 @@ export function makeHead(model: Model, head: Sprite, sizes: Sizes) {
     if (centered || over >= 0.6 * (b.r - b.l) * (b.b - b.t)) s.parent = head.id;
   }
   fillDepths(model, head, sizes);
+}
+
+/**
+ * Fits pupils and brows to the art: pupils look about a quarter of their height each way and go inside the open eyes
+ * drawn around them, which then clip them; brows lift by 3% of the head (15 px with no head).
+ */
+export function fitFace(model: Model, s: Sprite, sizes: Sizes) {
+  const h = (sizes[s.id]?.[1] ?? 0) * s.scale;
+  if (s.look) {
+    s.look = { x: Math.max(2, Math.round(0.25 * h)), y: Math.max(1, Math.round(0.12 * h)) };
+    const b = boxOf(s, sizes);
+    const eye = model.sprites.find(e => e !== s && e.eyes === 'open' && !e.look && sizes[e.id] && !within(model, e.id, s.id) && (() => {
+      const o = boxOf(e, sizes);
+      return o.l <= b.l && o.t <= b.t && o.r >= b.r && o.b >= b.b;
+    })());
+    if (eye && !within(model, s.id, eye.id)) {
+      s.parent = eye.id;
+      eye.mask = true;
+      if (eye.depth !== undefined) s.depth = eye.depth;
+      else delete s.depth;
+    }
+  }
+  if (s.brow !== undefined) {
+    const head = headFor(model, s);
+    s.brow = Math.round(head ? 0.03 * headSize(head, sizes) : 15) || 15;
+  }
 }

@@ -180,6 +180,14 @@ export class Engine {
   private glanceAt: { start: number; end: number; x: number; y: number; next: number } | null = null;
   /** Glances fade out while an action is on, and back in after. */
   private glanceAmp = 1;
+  /** Where the eyes dart to between glances, and when next. */
+  private dart = { x: 0, y: 0, tx: 0, ty: 0, next: 0 };
+  /** When you last started talking (brows lift for a moment), and how focused the face is (an action is on), 0..1. */
+  private talkStart = -Infinity;
+  private focus = 0;
+  /** Opacity of parts that fade in and out (shown by a hotkey or while an action is held), 0..1. */
+  private fades = new Map<string, number>();
+  private looks = false;
   private nextShot = 0;
   private shownPose: string | null = null;
   /** Per state id: active until this time (press duration or hold linger). */
@@ -227,6 +235,7 @@ export class Engine {
       if (r) this.turnRoot.set(s.id, r);
     }
     for (const id of [...this.bodies.keys()]) if (!byId.has(id)) this.bodies.delete(id);
+    this.looks = model.sprites.some(s => s.look);
   }
 
   /** Image sizes, once the renderer has loaded them (default origins are image centers). */
@@ -254,11 +263,12 @@ export class Engine {
   }
 
   /**
-   * Where a head that turns glances at `now` (-1..1 each way): every few seconds (sooner when livelier) it looks
-   * somewhere quickly, holds it for a moment and comes back. None start while an action is on.
+   * Where a head that turns (and pupils) glance at `now` (-1..1 each way): every few seconds (sooner when livelier)
+   * it looks somewhere quickly, holds it for a moment and comes back; the eyes get there first. None start while an
+   * action is on. Returns the head's [x, y] and the eyes' [x, y].
    */
-  private glance(now: number, lively: number, busy: boolean): [number, number] {
-    const IN = 200, OUT = 350;
+  private glance(now: number, lively: number, busy: boolean): [number, number, number, number] {
+    const IN = 200, OUT = 350, EYES = 70;
     const wait = () => (2500 + 5000 * this.random()) / lively;
     let g = this.glanceAt;
     if (!g) g = this.glanceAt = { start: -Infinity, end: -Infinity, x: 0, y: 0, next: now + wait() };
@@ -271,8 +281,24 @@ export class Engine {
       g.next = g.end + OUT + wait();
     }
     const ease = (u: number) => u * u * (3 - 2 * u);
-    const e = now < g.start ? 0 : now < g.start + IN ? ease((now - g.start) / IN) : now < g.end ? 1 : now < g.end + OUT ? 1 - ease((now - g.end) / OUT) : 0;
-    return [g.x * e, g.y * e];
+    const at = (rise: number, fall: number) =>
+      now < g.start ? 0 : now < g.start + rise ? ease((now - g.start) / rise) : now < g.end ? 1 : now < g.end + fall ? 1 - ease((now - g.end) / fall) : 0;
+    const e = at(IN, OUT), eye = at(EYES, OUT * 0.6);
+    return [g.x * e, g.y * e, g.x * eye, g.y * eye];
+  }
+
+  /** Small quick darts of the eyes between glances (-1..1 each way), every half second to two, when livelier more often. */
+  private darts(now: number, dt: number, lively: number) {
+    const d = this.dart;
+    if (now >= d.next) {
+      d.tx = (this.random() - 0.5) * 0.3;
+      d.ty = (this.random() - 0.5) * 0.2;
+      d.next = now + (500 + 1500 * this.random()) / lively;
+    }
+    const k = 1 - Math.exp(-dt / 0.03);
+    d.x += (d.tx - d.x) * k;
+    d.y += (d.ty - d.y) * k;
+    return [d.x, d.y];
   }
 
   /** Call when the input stream restarts (its counters start again from zero). */
@@ -340,6 +366,7 @@ export class Engine {
     const HOP_G = 1000; // px/s², so a 30 px hop takes half a second
     const hopT = model.motion.talkBounce > 0 ? 2 * Math.sqrt((2 * model.motion.talkBounce) / HOP_G) * 1000 : 0;
     if (talking && !this.talking && now - this.hopStart >= hopT) this.hopStart = now;
+    if (talking && !this.talking) this.talkStart = now;
     this.talking = talking;
 
     // costumes first, so a press counts this frame wherever its state is in the list
@@ -463,7 +490,15 @@ export class Engine {
     // 3D turns (-1..1): the head's lean, as much as the state leans, plus a slow sway and glances of their own
     const sway = 0.6 + 0.4 * lively;
     this.glanceAmp += ((busy ? 0 : 1) - this.glanceAmp) * (1 - Math.exp(-8 * dt));
-    const [gx, gy] = this.turnRoot.size && lively > 0 && !still ? this.glance(now, lively, busy) : [0, 0];
+    const [gx, gy, egx, egy] = (this.turnRoot.size || this.looks) && lively > 0 && !still ? this.glance(now, lively, busy) : [0, 0, 0, 0];
+    // pupils: where the head looks, a step ahead of it, with small darts in between
+    const [dx0, dy0] = this.looks && lively > 0 && !still ? this.darts(now, dt, lively) : [0, 0];
+    const eyeX = clamp(this.leanX * follow + (egx + dx0) * this.glanceAmp), eyeY = clamp(this.leanY * follow + (egy + dy0) * this.glanceAmp);
+    // brows: up with a louder voice and for a moment when you start talking, down a little while an action is on
+    this.focus += ((busy ? 1 : 0) - this.focus) * (1 - Math.exp(-6 * dt));
+    const onset = (now - this.talkStart) / 500, browUp = Math.min(lively, 1.5) * (0.5 * this.voice + (onset < 1 ? 0.5 * Math.sin(Math.PI * onset) : 0) - 0.35 * this.focus);
+    // a part shown by a hotkey or while an action is held fades in and out (calm: at once; a muzzle flash: always at once)
+    const fadeIn = still ? 0 : 0.18 * Math.min(lively, 1.5);
     const turnX = clamp(this.leanX * follow + sway * 0.3 * (0.7 * Math.sin(t * 0.53) + 0.3 * Math.sin(t * 1.31 + 1.7)) + gx * this.glanceAmp);
     const turnY = clamp(this.leanY * follow + sway * 0.25 * (0.7 * Math.sin(t * 0.41 + 0.6) + 0.3 * Math.sin(t * 1.13 + 2.9)) + gy * this.glanceAmp);
     /** Per turning part: its turn for a layer at depth z, in moved (world) space. */
@@ -487,6 +522,8 @@ export class Engine {
         lx += wob.x * Math.sin(ph);
         ly += wob.y * Math.sin(ph + 1.6);
         lr += wob.rot * Math.sin(ph);
+        if (sp.look) { lx += dir * eyeX * sp.look.x; ly += eyeY * sp.look.y; }
+        if (sp.brow) ly -= browUp * sp.brow;
       }
       const key = animate?.[sp.id] ? sampleKeys(animate[sp.id], clipT, length) : REST;
       lx += key.x;
@@ -534,12 +571,17 @@ export class Engine {
       if (sp.eyes === 'open' && soft && shut > 0) sy *= 1 - 0.75 * Math.min(1, shut / 0.6);
       const size = this.art.sizes[sp.id] ?? [0, 0];
       const open = sy === 1 ? ID : about(size[0] / 2, sp.talk === 'talking' ? 0 : size[1] * 0.75, scale(1, sy));
+      let fade = (!sp.while || held(sp.while)) && (!sp.toggle || (this.toggles.get(sp.toggle) ?? true)) ? 1 : 0;
+      if ((sp.toggle || (sp.while && sp.while !== FIRE_ACTION)) && fadeIn > 0) {
+        const was = this.fades.get(sp.id) ?? fade;
+        fade = was + Math.max(-dt / fadeIn, Math.min(dt / fadeIn, fade - was));
+      }
+      this.fades.set(sp.id, fade);
       out[sp.id] = {
-        visible: sp.show.includes(pose) && (!sp.while || held(sp.while)) && (!sp.toggle || (this.toggles.get(sp.toggle) ?? true))
-          && (!sp.talk || (sp.talk === 'talking') === talking) && (!sp.eyes || (sp.eyes === 'closed') === shutNow),
+        visible: fade > 0 && sp.show.includes(pose) && (!sp.talk || (sp.talk === 'talking') === talking) && (!sp.eyes || (sp.eyes === 'closed') === shutNow),
         m: mul(W, mul(this.rest(sp), mul(translate(d.dx, d.dy), open))),
         frame,
-        alpha: key.a,
+        alpha: key.a * fade,
       };
     });
 

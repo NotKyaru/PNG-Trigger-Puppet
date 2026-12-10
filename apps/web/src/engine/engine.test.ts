@@ -628,3 +628,69 @@ describe('liveliness', () => {
     expect(blinks(false)).toEqual({ squashed: false, swapped: true, both: false });
   });
 });
+
+describe('pupils, brows and fades', () => {
+  const lively = (r: Script, v: number) => ((r.engine as unknown as { model: Model }).model.motion.lively = v);
+  const off = (f: Frame, id: string) => [pivot(f, id)[0] - pivot(f, 'head')[0], pivot(f, id)[1] - pivot(f, 'head')[1]];
+
+  it('pupils look where the mouse leans, mirrored with the model', () => {
+    const look = (mirror: boolean, look?: { x: number; y: number }) => {
+      const r = rig({ hat: { look } });
+      (r.engine as unknown as { model: Model }).model.mirror = mirror;
+      r.hold('aim').step();
+      r.move(300, 150);
+      return off(r.run(100), 'hat');
+    };
+    const [x0, y0] = look(false), [x1, y1] = look(false, { x: 10, y: 5 }), [xm] = look(true, { x: 10, y: 5 }), [xm0] = look(true);
+    expect(x1 - x0).toBeGreaterThan(3);
+    expect(y1 - y0).toBeGreaterThan(1);
+    expect(xm - xm0).toBeLessThan(-3);
+  });
+
+  it('pupils glance and dart on their own when lively, and stay put when calm', () => {
+    const wander = (v: number) => {
+      const r = rig({ hat: { look: { x: 10, y: 5 } } });
+      lively(r, v);
+      let n = 0;
+      (r.engine as unknown as { random: () => number }).random = () => ((n = (n * 7 + 3) % 10) / 10); // a varied but repeatable sequence
+      const xs = Array.from({ length: 625 }, () => off(r.step(16), 'hat')[0]); // 10 s
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(wander(1)).toBeGreaterThan(3);
+    expect(wander(0)).toBeLessThan(0.01);
+  });
+
+  it('brows lift with a louder voice, dip while an action is on, and keep still when calm', () => {
+    const brow = (v: number, mic: number, aim = false) => {
+      const r = rig({ hat: { brow: 20 } });
+      lively(r, v);
+      if (aim) r.hold('aim');
+      r.input = { ...r.input, mic };
+      return off(r.run(1000), 'hat')[1];
+    };
+    const quiet = brow(1, 0);
+    expect(brow(1, 95)).toBeLessThan(quiet - 5); // up: smaller y
+    expect(brow(1, 0, true)).toBeGreaterThan(quiet + 3);
+    expect(brow(0, 95)).toBeCloseTo(brow(0, 0), 5);
+  });
+
+  it('a part a hotkey shows fades in and out; calm swaps it at once, a muzzle flash always does', () => {
+    const r = rig();
+    lively(r, 1);
+    r.tap('stickers');
+    const going = r.step().sprites.stickers;
+    expect(going.visible).toBe(true);
+    expect(going.alpha).toBeGreaterThan(0);
+    expect(going.alpha).toBeLessThan(1);
+    expect(r.run(300).sprites.stickers.visible).toBe(false);
+    r.tap('stickers');
+    const coming = r.run(50).sprites.stickers;
+    expect([coming.visible, coming.alpha > 0 && coming.alpha < 1]).toEqual([true, true]);
+    r.hold('aim').hold('fire');
+    expect(r.step().sprites.flash).toMatchObject({ visible: true, alpha: 1 });
+
+    const calm = rig();
+    calm.tap('stickers');
+    expect(calm.step().sprites.stickers.visible).toBe(false);
+  });
+});

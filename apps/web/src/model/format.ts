@@ -87,6 +87,10 @@ export interface Sprite {
   turn?: { x: number; y: number };
   /** Inside a part that turns: how far in front of it (negative: behind), in canvas px. */
   depth?: number;
+  /** Pupils: how far they look around (where the head looks, glances, small darts), in px each way. */
+  look?: { x: number; y: number };
+  /** Brows: how far they lift with your voice, in px (they dip a little while an action is on). */
+  brow?: number;
 }
 
 /**
@@ -294,6 +298,9 @@ export function loadModel(doc: unknown): Model {
     if (isObj(s.turn)) sprite.turn = { x: num(s.turn.x, 15, `${where}: turn "x"`, 0, 60), y: num(s.turn.y, 8, `${where}: turn "y"`, 0, 60) };
     else if (s.turn !== undefined) problems.push(`${where}: "turn" must be {x, y} in degrees`);
     if (s.depth !== undefined) sprite.depth = num(s.depth, 0, `${where}: "depth"`, -10000, 10000);
+    if (isObj(s.look)) sprite.look = { x: num(s.look.x, 8, `${where}: look "x"`, 0, 1000), y: num(s.look.y, 4, `${where}: look "y"`, 0, 1000) };
+    else if (s.look !== undefined) problems.push(`${where}: "look" must be {x, y} in px`);
+    if (s.brow !== undefined) sprite.brow = num(s.brow, 12, `${where}: "brow"`, 0, 1000);
     sprites.push(sprite);
   });
   const byId = new Map(sprites.map(s => [s.id, s]));

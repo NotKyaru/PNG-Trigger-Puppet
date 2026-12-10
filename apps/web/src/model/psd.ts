@@ -5,7 +5,7 @@
 // A file without groups becomes a single "idle" pose.
 // This file only plans the import (pure, unit-tested); editor/psdImport.ts draws the pixels.
 import type { Layer as PsdLayer, Psd } from 'ag-psd';
-import { makeHead, type Sizes } from './depth';
+import { fitFace, makeHead, type Sizes } from './depth';
 import { addStandardStates, MODEL_FORMAT, MODEL_VERSION, newSprite, STANDARD_STATES, type Model, type Sprite, type State } from './format';
 import { guessVisibility } from './pngs';
 
@@ -86,7 +86,10 @@ export function planPsd(psd: Psd, name: string): PsdPlan {
         // cropped to the layer, placed where it is in the file; later layers draw in front
         // shortcut: a hidden layer forgets which pose group it was in; fine for one-group PSDs, store it if multi-pose alternates appear
         // eyes and mouths named so ("eyes closed", "mouth open") show when they should, even if hidden in the file
-        const seen = guessVisibility(layer.name ?? ''), shown = !off || !!(seen.talk || seen.eyes);
+        const seen: Partial<Sprite> = guessVisibility(layer.name ?? '');
+        if (/\b(pupils?|iris(es)?)\b/i.test(layer.name ?? '')) Object.assign(seen, { eyes: 'open', look: { x: 0, y: 0 } }); // fitted below
+        else if (/\b(eye)?brows?\b/i.test(layer.name ?? '')) seen.brow = 0;
+        const shown = !off || !!(seen.talk || seen.eyes);
         sprites.push({ ...newSprite(id, file, shown ? [pose] : []), ...seen, at: [layer.left ?? 0, layer.top ?? 0], z: sprites.length });
         sizes[id] = [w, h];
         if (!shown) hidden++;
@@ -124,6 +127,8 @@ export function planPsd(psd: Psd, name: string): PsdPlan {
   };
   // a layer named "head" (or "face") turns in 3D, carrying the parts drawn on it: the template's layers do this
   sprites.forEach((s, i) => /^\s*(head|face)\s*$/i.test(parts[i].layer.name ?? '') && s.show.length && makeHead(model, s, sizes));
+  // and layers named "pupils" look around inside the eyes, "brows" lift with the voice
+  for (const s of sprites) if (s.look || s.brow !== undefined) fitFace(model, s, sizes);
   return { model, parts, warnings };
 }
 
