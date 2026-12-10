@@ -61,6 +61,8 @@
       <label class="field"><span>Hop on talking</span><span class="pair"><input type="number" min="0" max="200" step="5" bind:value={app.model.motion.talkBounce} /><span class="dim">px, when you start (this model)</span></span></label>
       <p class="hint">Parts set to show only while talking (Rig, Visibility) follow your voice. Save once to switch the microphone on or off; nothing is recorded.</p>
     {/if}
+    <label class="field" title="Glances of a head that turns, breathing, how far talking mouths open with your voice, how far the body lags the head. 0 = calm: the plain motion"><span>Liveliness</span><span class="pair"><input type="range" min="0" max="2" step="0.1" bind:value={app.model.motion.lively} /><span class="dim">{app.model.motion.lively.toFixed(1)} (this model)</span></span></label>
+    <label class="check-inline" title="Open eyes squash shut before the closed ones show"><input type="checkbox" bind:checked={app.model.motion.softBlink} /> Soft blink</label>
   {/if}
   <div class="readout">
     <span>Current pose</span>

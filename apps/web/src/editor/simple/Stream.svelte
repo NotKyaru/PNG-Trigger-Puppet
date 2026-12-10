@@ -10,7 +10,7 @@
   import Choice from './Choice.svelte';
   import Tip from './Tip.svelte';
   import TryIt from './TryIt.svelte';
-  import { actionName, calibrate, isHeld, HOP, LEAN, leanAmount, leanOf, pickOf, ROOM } from './words';
+  import { actionName, calibrate, isHeld, HOP, LEAN, leanAmount, leanOf, LIVELY, pickOf, ROOM } from './words';
 
   type Menu = 'model' | 'keys' | 'mic' | 'moves' | 'obs';
   const MENUS: { id: Menu; label: string; icon: string }[] = [
@@ -182,6 +182,15 @@
         <h4>Follows my mouse</h4>
         <Choice label="Follows my mouse" value={pickOf(LEAN, leanAmount(model.motion.lean))} onpick={v => (model.motion.lean = leanOf(LEAN[v]))}
           options={[{ id: 'off', label: 'No' }, { id: 'little', label: 'A little' }, { id: 'normal', label: 'Normal' }, { id: 'lot', label: 'A lot' }]} />
+        <h4>How alive it looks</h4>
+        <Choice label="How alive it looks" value={pickOf(LIVELY, model.motion.lively)} onpick={v => (model.motion.lively = LIVELY[v])}
+          options={[{ id: 'calm', label: 'Calm' }, { id: 'normal', label: 'Normal' }, { id: 'lively', label: 'Lively' }]} />
+        <p class="note">Breathing, glances, a mouth that opens with your voice and a body that follows the head. Calm keeps the plain motion.</p>
+        {#if model.sprites.some(s => s.eyes === 'open')}
+          <h4>Blinking</h4>
+          <Choice label="Blinking" value={model.motion.softBlink ? 'soft' : 'quick'} onpick={v => (model.motion.softBlink = v === 'soft')}
+            options={[{ id: 'quick', label: 'Quick' }, { id: 'soft', label: 'Soft' }]} />
+        {/if}
         <p class="note">How hair, tails and other parts swing is set per part in <b>Edit model</b>.</p>
 
       {:else if menu === 'obs'}

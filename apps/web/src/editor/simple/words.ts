@@ -95,6 +95,8 @@ export const ROOM = { quiet: 35, normal: 50, noisy: 65 }; // normal = the defaul
 export const HOP = { off: 0, little: 15, lot: 40 };
 /** How much the whole model leans with the mouse: the scale of the model's lean (default 40/25/3). */
 export const LEAN = { off: 0, little: 0.5, normal: 1, lot: 1.75 };
+/** How alive the model looks when nothing happens: model.motion.lively. Calm is the plain motion. */
+export const LIVELY = { calm: 0, normal: 1, lively: 1.6 };
 export const leanOf = (amount: number) => ({ x: 40 * amount, y: 25 * amount, rot: 3 * amount });
 export const leanAmount = (lean: { x: number; y: number; rot: number }) => (Math.abs(lean.y - lean.x * 25 / 40) < 0.01 && Math.abs(lean.rot - lean.x * 3 / 40) < 0.01 ? lean.x / 40 : NaN);
 

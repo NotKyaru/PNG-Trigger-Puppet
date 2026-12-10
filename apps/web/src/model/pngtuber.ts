@@ -165,7 +165,7 @@ export function planPngtuber(doc: unknown, name: string): PngtuberPlan {
     sprites,
     states,
     // PNGTuber Plus hops when you start talking: 250 px/s up against 1000 px/s² gravity, about 30 px
-    motion: { aimReturn: 4, smooth: 0.12, talkBounce: 30, lean: { x: 40, y: 25, rot: 3 } },
+    motion: { aimReturn: 4, smooth: 0.12, talkBounce: 30, lean: { x: 40, y: 25, rot: 3 }, lively: 1, softBlink: false },
   };
   return { model, parts, warnings };
 }

@@ -114,7 +114,7 @@ export function planPsd(psd: Psd, name: string): PsdPlan {
     poses,
     sprites,
     states,
-    motion: { aimReturn: 4, smooth: 0.12, talkBounce: 0, lean: { x: 40, y: 25, rot: 3 } },
+    motion: { aimReturn: 4, smooth: 0.12, talkBounce: 0, lean: { x: 40, y: 25, rot: 3 }, lively: 1, softBlink: false },
   };
   return { model, parts, warnings };
 }

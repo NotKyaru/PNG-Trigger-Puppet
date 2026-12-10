@@ -70,7 +70,7 @@ export function planPngs(images: LooseImage[], name: string): PngsPlan {
     poses: ['idle'],
     sprites,
     states: [{ id: 'idle', pose: 'idle', mode: 'hold', durationMs: 0, lingerMs: 0, recoil: false, bob: false, lean: 0.35 }],
-    motion: { aimReturn: 4, smooth: 0.12, talkBounce: talks ? 30 : 0, lean: { x: 40, y: 25, rot: 3 } },
+    motion: { aimReturn: 4, smooth: 0.12, talkBounce: talks ? 30 : 0, lean: { x: 40, y: 25, rot: 3 }, lively: 1, softBlink: false },
   };
   return { model, files, guesses, warnings };
 }

@@ -1,6 +1,6 @@
 <script lang="ts" module>
   // which folded sections are open, kept while you click from part to part
-  const open = $state({ physics: false, placement: false, visibility: false, reacts: false, image: false });
+  const open = $state({ physics: false, placement: false, visibility: false, reacts: false, turn: false, image: false });
 </script>
 
 <script lang="ts">
@@ -17,6 +17,8 @@
   const parents = $derived(s ? model.sprites.filter(x => !isWithin(model, x.id, s.id)).map(x => x.id) : []);
   const actions = $derived([...new Set([...Object.keys(app.profile?.keys ?? {}), ...model.states.flatMap(x => (x.action ? [x.action] : []))])].sort());
   const preset = $derived(s ? detectPreset(s) : null);
+  /** Inside a part that turns in 3D, so its depth counts. */
+  const carried = $derived(!!s && model.sprites.some(t => t.turn && t.id !== s.id && isWithin(model, s.id, t.id)));
 
   type Field = { label: string; get: (s: Sprite) => number; set: (s: Sprite, v: number) => void; min: number; max: number; step: number; unit?: string; hint?: string };
   const physics: Field[] = [
@@ -187,6 +189,34 @@
         </label>
       {/each}
       <label class="check"><input type="checkbox" bind:checked={s.ignoreBounce} /> Ignore the model's bounce (breathing, reload bob, pop)</label>
+    </details>
+
+    <details bind:open={open.turn}>
+      <summary>3D turn (test)</summary>
+      <label class="check" title="A head: it turns with the mouse and sways a little by itself; the parts that follow it slide by their depth">
+        <input type="checkbox" checked={!!s.turn} onchange={e => { if (e.currentTarget.checked) s.turn = { x: 15, y: 8 }; else delete s.turn; }} /> Turns in 3D (a head)
+      </label>
+      {#if s.turn}
+        <label class="row" title="Degrees at full mouse lean">
+          <span>Left/right</span>
+          <input type="range" min="0" max="40" step="1" bind:value={s.turn.x} />
+          <output>{s.turn.x}°</output>
+        </label>
+        <label class="row" title="Degrees at full mouse lean">
+          <span>Up/down</span>
+          <input type="range" min="0" max="30" step="1" bind:value={s.turn.y} />
+          <output>{s.turn.y}°</output>
+        </label>
+      {/if}
+      {#if carried}
+        <label class="row" title="Canvas px in front of the turning part (negative: behind). Front hair far forward, eyes a little, back hair behind">
+          <span>Depth</span>
+          <input type="range" min="-600" max="600" step="5" value={s.depth ?? 0} oninput={e => { const v = Number(e.currentTarget.value); if (v) s.depth = v; else delete s.depth; }} />
+          <output>{s.depth ?? 0}</output>
+        </label>
+      {:else if !s.turn}
+        <p class="hint">Depth works on parts that follow a part that turns in 3D.</p>
+      {/if}
     </details>
 
     <details bind:open={open.image}>

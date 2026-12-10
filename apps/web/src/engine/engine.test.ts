@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { meddy } from '../test/meddy';
 import { loadModel, loadProfile, newSprite, type Key, type Model, type Profile, type Sprite } from '../model/format';
-import { apply, Engine, mul, sampleKeys, type Frame, type Input, type Mat } from './engine';
+import { apply, Engine, mul, sampleKeys, turnAt, type Frame, type Input, type Mat } from './engine';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 
@@ -110,6 +110,7 @@ describe('motion', () => {
 
   it('leans with mouse movement while aiming, and drifts back', () => {
     model.motion.smooth = 0; // the lean itself, not its smoothing
+    model.motion.lively = 0; // nor the body's lag behind the head
     s = new Script(new Engine(model, profile, () => 0.5)); s.step();
     s.hold('aim').step();
     s.move(300);
@@ -127,12 +128,13 @@ describe('motion', () => {
   });
 });
 
-// A small rig: a body with a head, a tail and a few special sprites, on a 1000×1000 canvas, not mirrored.
+// A small rig: a body with a head, a tail and a few special sprites, on a 1000×1000 canvas, not mirrored. Calm (lively 0):
+// the plain motion, without glances, body lag or the voice opening mouths; the liveliness tests turn it up.
 function rig(extra: Partial<Record<string, Partial<Sprite>>> = {}) {
   const sp = (id: string, at: [number, number], more: Partial<Sprite> = {}): Sprite =>
     ({ ...newSprite(id, id + '.png', ['idle', 'aim', 'reload']), at, ...more, ...extra[id] });
   const m = loadModel({
-    format: 'png-trigger-puppet/model', version: 3, canvas: { w: 1000, h: 1000 }, poses: ['idle', 'aim', 'reload'],
+    format: 'png-trigger-puppet/model', version: 3, canvas: { w: 1000, h: 1000 }, poses: ['idle', 'aim', 'reload'], motion: { lively: 0 },
     sprites: [
       sp('body', [400, 300]),
       sp('head', [450, 150], { parent: 'body', lean: 0.5 }),
@@ -521,5 +523,108 @@ describe('key easing', () => {
     expect(sampleKeys(keys('step'), 999, 1000).x).toBe(0);
     expect(sampleKeys(keys(), 500, 1000).x).toBeCloseTo(50);
     expect(sampleKeys(keys('linear'), 1000, 1000).x).toBe(100);
+  });
+});
+
+describe('3D turn', () => {
+  // the head turns; the hat sits in front of it, the tail (as back hair) behind
+  const turned = { head: { turn: { x: 20, y: 10 } }, hat: { depth: 50 }, tail: { parent: 'head', depth: -50 } };
+  /** Where the hat (front) and the tail (back) are drawn relative to the head, minus where they are at rest. */
+  function look(dx: number, dy: number, mirror = false) {
+    const r = rig(turned);
+    (r.engine as unknown as { model: Model }).model.mirror = mirror;
+    const rest = r.engine.update(r.now, r.input, null, 1, true);
+    r.hold('aim').step();
+    r.move(dx, dy);
+    const f = r.step();
+    const rel = (id: string) => [0, 1].map(c => pivot(f, id)[c] - pivot(f, 'head')[c] - (pivot(rest, id)[c] - pivot(rest, 'head')[c]));
+    return { front: rel('hat'), back: rel('tail') };
+  }
+
+  it('turns toward the mouse: front parts slide that way, back parts the other', () => {
+    const right = look(300, 0), left = look(-300, 0), down = look(0, 300);
+    expect(right.front[0]).toBeGreaterThan(5);
+    expect(right.back[0]).toBeLessThan(-5);
+    expect(left.front[0]).toBeLessThan(-5);
+    expect(left.back[0]).toBeGreaterThan(5);
+    expect(down.front[1]).toBeGreaterThan(3);
+    expect(down.back[1]).toBeLessThan(-3);
+    expect(look(300, 0, true).front[0]).toBeLessThan(-5); // mirrored art turns the other way, so the screen turns the same
+  });
+
+  it('is no motion at 0°, holds still in the editor, and depth alone does nothing', () => {
+    turnAt([10, 20], 50, 0, 0, 1000).forEach((v, i) => expect(v).toBeCloseTo([1, 0, 0, 1, 0, 0][i]));
+    const plain = rig(), r = rig(turned), depthOnly = rig({ hat: { depth: 50 } });
+    const still = (x: Script) => x.engine.update(x.now, x.input, null, 1, true);
+    expect(still(r).sprites.hat.m).toEqual(still(plain).sprites.hat.m);
+    for (const x of [plain, depthOnly]) { x.hold('aim').step(); x.move(300); }
+    expect(depthOnly.step().sprites.hat.m).toEqual(plain.step().sprites.hat.m);
+  });
+
+  it('sways a little on its own while nothing moves', () => {
+    const r = rig(turned), xs: number[] = [];
+    for (let i = 0; i < 300; i++) { const f = r.step(16); xs.push(pivot(f, 'hat')[0] - pivot(f, 'head')[0]); }
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(1); // calm: the smallest sway
+  });
+});
+
+describe('liveliness', () => {
+  const lively = (r: Script, v: number, soft = false) => Object.assign((r.engine as unknown as { model: Model }).model.motion, { lively: v, softBlink: soft });
+
+  it('talking mouths open further the louder you talk, from their top edge; calm keeps them as drawn', () => {
+    const mouth = (v: number, mic: number) => {
+      const r = rig({ stickers: { talk: 'talking' } });
+      lively(r, v);
+      r.input = { ...r.input, mic };
+      const m = r.run(300).sprites.stickers.m;
+      return { top: apply(m, 50, 0)[1], height: apply(m, 50, 100)[1] - apply(m, 50, 0)[1] };
+    };
+    expect(mouth(1, 95).height).toBeGreaterThan(mouth(1, 55).height + 15);
+    expect(Math.abs(mouth(1, 95).top - mouth(1, 55).top)).toBeLessThan(1);
+    expect(mouth(0, 55).height).toBeCloseTo(mouth(0, 95).height, 5);
+  });
+
+  it('the head turns first and the body catches up; calm leans the body at once', () => {
+    const flick = (v: number) => {
+      const r = rig({ head: { turn: { x: 20, y: 10 } }, hat: { depth: 50 } });
+      lively(r, v);
+      r.hold('aim').step();
+      r.move(300);
+      const f = r.step();
+      return { first: f.body.tx, turn: pivot(f, 'hat')[0] - pivot(f, 'head')[0], later: r.run(150).body.tx };
+    };
+    const calm = flick(0), live = flick(1);
+    expect(live.first).toBeLessThan(calm.first * 0.5);
+    expect(live.later).toBeGreaterThan(calm.later * 0.6);
+    expect(Math.abs(live.turn - calm.turn)).toBeLessThan(calm.turn * 0.1); // the head turned as far right away
+  });
+
+  it('a head that turns glances around now and then while idle, never while aiming, and not when calm', () => {
+    const most = (v: number, aim: boolean) => {
+      const r = rig({ head: { turn: { x: 20, y: 10 } }, hat: { depth: 50 } });
+      lively(r, v);
+      if (aim) r.hold('aim');
+      let m = 0;
+      for (let i = 0; i < 1250; i++) { const f = r.step(16); m = Math.max(m, Math.abs(pivot(f, 'hat')[0] - pivot(f, 'head')[0] - 20)); } // 20 s
+      return m;
+    };
+    expect(most(1, false)).toBeGreaterThan(most(1, true) + 4);
+    expect(most(0, false)).toBeLessThan(most(1, true)); // calm: only a smaller sway
+  });
+
+  it('soft blink: open eyes squash shut before the closed ones show; off, they swap at once', () => {
+    const blinks = (soft: boolean) => {
+      const r = rig({ tail: { eyes: 'open' }, stickers: { eyes: 'closed' } });
+      lively(r, 1, soft);
+      let squashed = false, swapped = false, both = false;
+      for (let i = 0; i < 500; i++) { // 8 s: a few blinks
+        const f = r.step(16), open = f.sprites.tail;
+        if (open.visible && apply(open.m, 0, 100)[1] - apply(open.m, 0, 0)[1] < 90) squashed = true;
+        if (f.sprites.stickers.visible) { swapped = true; both ||= open.visible; }
+      }
+      return { squashed, swapped, both };
+    };
+    expect(blinks(true)).toEqual({ squashed: true, swapped: true, both: false });
+    expect(blinks(false)).toEqual({ squashed: false, swapped: true, both: false });
   });
 });

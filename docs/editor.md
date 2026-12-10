@@ -9,7 +9,10 @@ For a step-by-step setup and answers to common problems, open **Advanced guide**
 ## Simple screens
 
 - **Main screen**: the model as OBS shows it, menus on the left (Model, Keys, Mic, Moves, OBS) and **Try it**
-  buttons to test reload, aim, fire and talking without a game.
+  buttons to test reload, aim, fire and talking without a game. **Moves** has **How alive it looks**: Calm keeps the
+  plain motion; Normal and Lively add breathing, glances (for a head that turns in 3D), a mouth that opens with your
+  voice and a body that follows the head a moment later. **Blinking** (for models with open and closed eyes) picks a
+  quick swap or a soft close.
 - **Edit model**: click a part to choose how it moves, when it shows (mouths, eyes, muzzle flash) and whether it
   sits in front or behind.
 - **Guide**: the same choices, one part at a time, including where swinging parts hang from. It opens by itself
@@ -57,6 +60,9 @@ fine-tune it. Below that:
 - **Visibility**: a hotkey; only while an action is held; only while talking or quiet; only while the eyes are
   open or closed (the whole model blinks together); mask its children.
 - **Reacts to**: extra lean and recoil, or ignoring the talk hop.
+- **3D turn (test)**: **Turns in 3D** makes a part a head: it turns with the mouse (as much as the pose leans) and
+  sways a little by itself. The parts that follow it get a **Depth**: front hair far forward, eyes a little, back
+  hair behind (negative). Front parts slide toward the turn and back parts away, so the head looks like it turns.
 - **Drawings**: images a part can switch between, such as an open and a closed hand. Add one from a file, or turn
   another part (a layer drawn separately in the PSD) into a drawing. **Blinks now and then** closes it every 2–6 s
   (drawing 1 is open, the rest are the eye closing, in order). **Cycle** flips through them continuously.

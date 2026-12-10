@@ -80,6 +80,13 @@ export interface Sprite {
   ignoreBounce: boolean;
   /** Follow-through only tilts it: the pivot stays attached (chains, hair). */
   pin: boolean;
+  /**
+   * Turns in 3D, like a head: at full mouse lean up to x degrees left/right and y degrees up/down, plus a slow
+   * sway of its own. The parts it carries slide by their depth.
+   */
+  turn?: { x: number; y: number };
+  /** Inside a part that turns: how far in front of it (negative: behind), in canvas px. */
+  depth?: number;
 }
 
 /**
@@ -152,7 +159,12 @@ export interface Model {
   states: State[];
   /** aimReturn: how fast the lean drifts back (per s). smooth: seconds the lean lags the mouse (0 = none). */
   /** talkBounce: how high (screen px) the model hops when you start talking (0 = not). */
-  motion: { aimReturn: number; smooth: number; talkBounce: number; lean: { x: number; y: number; rot: number } };
+  /**
+   * lively: how alive it looks when nothing happens, 0 (calm: the plain motion) to 2. It scales the glances of a
+   * head that turns, the breathing, how far the mouth opens with your voice and how far the body lags the head.
+   * softBlink: open eyes close smoothly before the closed ones show, instead of swapping at once.
+   */
+  motion: { aimReturn: number; smooth: number; talkBounce: number; lean: { x: number; y: number; rot: number }; lively: number; softBlink: boolean };
 }
 
 export interface Profile {
@@ -279,6 +291,9 @@ export function loadModel(doc: unknown): Model {
     else if (s.eyes !== undefined) problems.push(`${where}: "eyes" must be "open" or "closed"`);
     const toggle = optId(s.toggle, `${where}: "toggle"`);
     if (toggle) sprite.toggle = toggle;
+    if (isObj(s.turn)) sprite.turn = { x: num(s.turn.x, 15, `${where}: turn "x"`, 0, 60), y: num(s.turn.y, 8, `${where}: turn "y"`, 0, 60) };
+    else if (s.turn !== undefined) problems.push(`${where}: "turn" must be {x, y} in degrees`);
+    if (s.depth !== undefined) sprite.depth = num(s.depth, 0, `${where}: "depth"`, -10000, 10000);
     sprites.push(sprite);
   });
   const byId = new Map(sprites.map(s => [s.id, s]));
@@ -374,6 +389,8 @@ export function loadModel(doc: unknown): Model {
       smooth: num(motion.smooth, 0, 'motion "smooth"', 0, 2),
       talkBounce: num(motion.talkBounce, 0, 'motion "talkBounce"', 0, 500),
       lean: { x: num(lean.x, 40, 'motion lean "x"'), y: num(lean.y, 25, 'motion lean "y"'), rot: num(lean.rot, 3, 'motion lean "rot"') },
+      lively: num(motion.lively, 1, 'motion "lively"', 0, 2),
+      softBlink: motion.softBlink === true,
     },
   };
   if (m.canvas !== undefined) {

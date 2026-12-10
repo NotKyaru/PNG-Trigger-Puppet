@@ -82,6 +82,24 @@ export function invert(M: Mat): Mat {
   return [a, b, c, d, -(a * M[4] + c * M[5]), -(b * M[4] + d * M[5])];
 }
 
+/**
+ * A turn in 3D as a flat matrix for the layer at depth z (canvas px toward the viewer): the layers are cards
+ * stacked in depth, turned yaw/pitch degrees around pivot p and seen in perspective (focal length f), so front
+ * cards slide one way and back cards the other. Linear around the pivot; no motion at 0°, where the art is as drawn.
+ */
+export function turnAt(p: [number, number], z: number, yaw: number, pitch: number, f: number): Mat {
+  const cy = Math.cos(yaw * RAD), sy = Math.sin(yaw * RAD), cp = Math.cos(pitch * RAD), sp = Math.sin(pitch * RAD);
+  const proj = (x: number, y: number): [number, number] => {
+    const x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
+    const y1 = y * cp + z1 * sp, z2 = -y * sp + z1 * cp;
+    const k = (f - z) / Math.max(f - z2, f * 0.1);
+    return [p[0] + x1 * k, p[1] + y1 * k];
+  };
+  const o = proj(0, 0), ex = proj(1, 0), ey = proj(0, 1);
+  const a = ex[0] - o[0], b = ex[1] - o[1], c = ey[0] - o[0], d = ey[1] - o[1];
+  return [a, b, c, d, o[0] - a * p[0] - c * p[1], o[1] - b * p[0] - d * p[1]];
+}
+
 /** How long a state's animation runs: its duration, or up to its last key if that's later. */
 export function clipLength(state: State) {
   const last = Math.max(0, ...Object.values(state.keys ?? {}).flatMap(l => l.map(k => k.t)));
@@ -153,6 +171,15 @@ export class Engine {
   private bobAmp = 0;
   private leanX = 0;
   private leanY = 0;
+  /** The body's lean, lagging the head's (leanX/Y) in lively models. */
+  private bodyX = 0;
+  private bodyY = 0;
+  /** How loud you talk above the talking line, 0..1, smoothed: how far talking mouths open. */
+  private voice = 0;
+  /** The current glance of a head that turns: when it starts and stops holding, where it looks (-1..1), when the next starts. */
+  private glanceAt: { start: number; end: number; x: number; y: number; next: number } | null = null;
+  /** Glances fade out while an action is on, and back in after. */
+  private glanceAmp = 1;
   private nextShot = 0;
   private shownPose: string | null = null;
   /** Per state id: active until this time (press duration or hold linger). */
@@ -172,6 +199,9 @@ export class Engine {
   /** The model's blink (all eyes together): when the current one started, when the next starts, if it is double. */
   private blinkAt: { start: number; next: number; twice: boolean } | null = null;
   private order: Sprite[] = [];
+  private byId = new Map<string, Sprite>();
+  /** Per sprite id: the part turning in 3D that carries it (itself, or the nearest parent with `turn`). */
+  private turnRoot = new Map<string, Sprite>();
   private wasStill = false;
   private art: Art = { sizes: {} };
   /** The state whose animation plays, and when it started. */
@@ -190,6 +220,12 @@ export class Engine {
     const byId = new Map(model.sprites.map(s => [s.id, s]));
     const depth = (s: Sprite, n = 0): number => (s.parent && byId.has(s.parent) && n < 64 ? depth(byId.get(s.parent)!, n + 1) : n);
     this.order = [...model.sprites].sort((a, b) => depth(a) - depth(b));
+    this.byId = byId;
+    this.turnRoot = new Map();
+    for (const s of this.order) {
+      const r = s.turn ? s : s.parent ? this.turnRoot.get(s.parent) : undefined;
+      if (r) this.turnRoot.set(s.id, r);
+    }
     for (const id of [...this.bodies.keys()]) if (!byId.has(id)) this.bodies.delete(id);
   }
 
@@ -207,14 +243,36 @@ export class Engine {
    * How shut the eyes are at `now` (0 open .. 1 shut, -1 not blinking): every 2 to 6 s they close and open
    * again in 150 ms, sometimes twice in a row.
    */
-  private blink(now: number) {
-    const CLOSE = 150, GAP = 90;
+  private blink(now: number, soft: boolean) {
+    const CLOSE = soft ? 220 : 150, GAP = 90;
     let b = this.blinkAt;
     if (!b) b = this.blinkAt = { start: -Infinity, next: now + 1000 + 3000 * this.random(), twice: false };
     if (now >= b.next) { b.start = now; b.next = now + 2000 + 4000 * this.random(); b.twice = this.random() < 0.15; }
     const age = now - b.start;
     const u = age < CLOSE ? age / CLOSE : b.twice && age >= CLOSE + GAP && age < 2 * CLOSE + GAP ? (age - CLOSE - GAP) / CLOSE : -1;
     return u < 0 ? -1 : u < 0.5 ? u * 2 : (1 - u) * 2; // 0 -> 1 -> 0
+  }
+
+  /**
+   * Where a head that turns glances at `now` (-1..1 each way): every few seconds (sooner when livelier) it looks
+   * somewhere quickly, holds it for a moment and comes back. None start while an action is on.
+   */
+  private glance(now: number, lively: number, busy: boolean): [number, number] {
+    const IN = 200, OUT = 350;
+    const wait = () => (2500 + 5000 * this.random()) / lively;
+    let g = this.glanceAt;
+    if (!g) g = this.glanceAt = { start: -Infinity, end: -Infinity, x: 0, y: 0, next: now + wait() };
+    if (now >= g.next && !busy) {
+      const size = Math.min(lively, 1.5);
+      g.start = now;
+      g.end = now + IN + 500 + 1000 * this.random();
+      g.x = (this.random() < 0.5 ? -1 : 1) * (0.35 + 0.35 * this.random()) * size;
+      g.y = (this.random() - 0.5) * 0.4 * size;
+      g.next = g.end + OUT + wait();
+    }
+    const ease = (u: number) => u * u * (3 - 2 * u);
+    const e = now < g.start ? 0 : now < g.start + IN ? ease((now - g.start) / IN) : now < g.end ? 1 : now < g.end + OUT ? 1 - ease((now - g.end) / OUT) : 0;
+    return [g.x * e, g.y * e];
   }
 
   /** Call when the input stream restarts (its counters start again from zero). */
@@ -265,7 +323,16 @@ export class Engine {
     const follow0 = model.motion.smooth > 0 ? 1 - Math.exp(-dt / model.motion.smooth) : 1;
     this.leanX += (this.aimX - this.leanX) * follow0;
     this.leanY += (this.aimY - this.leanY) * follow0;
-    const aimX = this.leanX, aimY = this.leanY;
+    // the head turns with that lean; the body catches up a moment later, the livelier the later
+    const lively = model.motion.lively, lag = 0.12 * lively;
+    const follow1 = lag > 0 ? 1 - Math.exp(-dt / lag) : 1;
+    this.bodyX += (this.leanX - this.bodyX) * follow1;
+    this.bodyY += (this.leanY - this.bodyY) * follow1;
+    const aimX = this.bodyX, aimY = this.bodyY;
+
+    // the voice above the talking line opens talking mouths: quick to open, a little slower to close
+    const loud = Math.max(0, Math.min(1, ((input.mic ?? 0) - profile.mic.threshold) / 25));
+    this.voice += (loud - this.voice) * (1 - Math.exp(-dt / (loud > this.voice ? 0.04 : 0.12)));
 
     // talking: the microphone above the threshold, and a moment after (so the mouth doesn't flicker between words)
     if ((input.mic ?? 0) > 0 && (input.mic ?? 0) >= profile.mic.threshold) this.loudAt = now;
@@ -368,7 +435,7 @@ export class Engine {
     rot -= this.recoil * 2.5;
     tx += (this.random() - 0.5) * this.recoil * 8;
     const s = 1 + pop * 0.03;
-    const body = { tx, ty, rot, sx: s, sy: s + breathe * 0.006 };
+    const body = { tx, ty, rot, sx: s, sy: s + breathe * 0.006 * (1 + lively) };
 
     // the same body motion in canvas space (mirroring flips x and rotation back)
     const dir = model.mirror ? -1 : 1;
@@ -389,11 +456,25 @@ export class Engine {
     const steps = Math.floor(this.acc / STEP);
     this.acc -= steps * STEP;
 
-    const shut = still ? -1 : this.blink(now);
+    const soft = model.motion.softBlink;
+    const shut = still ? -1 : this.blink(now, soft);
+    // soft blink: open eyes squash shut first, closed ones show only for the middle of the blink
+    const shutNow = soft ? shut >= 0.6 : shut > 0;
+    // 3D turns (-1..1): the head's lean, as much as the state leans, plus a slow sway and glances of their own
+    const sway = 0.6 + 0.4 * lively;
+    this.glanceAmp += ((busy ? 0 : 1) - this.glanceAmp) * (1 - Math.exp(-8 * dt));
+    const [gx, gy] = this.turnRoot.size && lively > 0 && !still ? this.glance(now, lively, busy) : [0, 0];
+    const turnX = clamp(this.leanX * follow + sway * 0.3 * (0.7 * Math.sin(t * 0.53) + 0.3 * Math.sin(t * 1.31 + 1.7)) + gx * this.glanceAmp);
+    const turnY = clamp(this.leanY * follow + sway * 0.25 * (0.7 * Math.sin(t * 0.41 + 0.6) + 0.3 * Math.sin(t * 1.13 + 2.9)) + gy * this.glanceAmp);
+    /** Per turning part: its turn for a layer at depth z, in moved (world) space. */
+    const turns = new Map<string, (z: number) => Mat>();
     const world = new Map<string, Mat>();
     const out: Record<string, SpriteFrame> = {};
     this.order.forEach((sp, i) => {
-      const parent = (sp.parent && world.get(sp.parent)) || B;
+      let parent = (sp.parent && world.get(sp.parent)) || B;
+      const turn = turns.get(this.turnRoot.get(sp.id)?.id ?? '');
+      // carried by a turning part: the parent's world, turned at this part's depth instead of the parent's
+      if (turn && sp.parent) parent = mul(turn(sp.depth ?? 0), mul(invert(turn(this.byId.get(sp.parent)?.depth ?? 0)), parent));
       const O = this.origin(sp);
       // the sprite's own motion around its pivot: extra lean, extra kick, wobble
       let lx = 0, ly = 0, lr = 0;
@@ -434,15 +515,29 @@ export class Engine {
       else if (dx || dy || tilt || sq !== 1)
         W = mul(about(b.p[0], b.p[1], mul(rotate(tilt), scale(1 / sq, sq))), mul(translate(dx, dy), W));
 
+      if (sp.turn && !still) {
+        // turn the resting art around its pivot, then move it as it moves now; perspective scales with its size
+        const Wr = W, Wi = invert(W), size = this.art.sizes[sp.id] ?? [w, h];
+        const f = 3 * Math.max(size[0], size[1]) * sp.scale, yaw = dir * sp.turn.x * turnX, pitch = sp.turn.y * turnY;
+        const turnZ = (z: number) => mul(Wr, mul(turnAt(O, z, yaw, pitch, f), Wi));
+        turns.set(sp.id, turnZ);
+        W = turnZ(sp.depth ?? 0);
+      }
       world.set(sp.id, W);
       const n = sp.images.length;
       const own = still || n < 2 ? 0 : sp.blink ? (shut > 0 ? Math.max(1, Math.ceil(shut * (n - 1))) : 0) : sp.fps > 0 ? Math.floor(t * sp.fps) % n : 0;
       const frame = Math.min(n - 1, drawingAt(animate?.[sp.id], clipT) ?? own);
       const d = sp.images[frame];
+      // talking mouths open with the voice (from their top edge); with soft blink, open eyes shut toward their lower lid
+      let sy = 1;
+      if (sp.talk === 'talking' && !still) sy *= 1 - (1 - this.voice) * Math.min(0.6, 0.3 * lively);
+      if (sp.eyes === 'open' && soft && shut > 0) sy *= 1 - 0.75 * Math.min(1, shut / 0.6);
+      const size = this.art.sizes[sp.id] ?? [0, 0];
+      const open = sy === 1 ? ID : about(size[0] / 2, sp.talk === 'talking' ? 0 : size[1] * 0.75, scale(1, sy));
       out[sp.id] = {
         visible: sp.show.includes(pose) && (!sp.while || held(sp.while)) && (!sp.toggle || (this.toggles.get(sp.toggle) ?? true))
-          && (!sp.talk || (sp.talk === 'talking') === talking) && (!sp.eyes || (sp.eyes === 'closed') === shut > 0),
-        m: mul(W, mul(this.rest(sp), translate(d.dx, d.dy))),
+          && (!sp.talk || (sp.talk === 'talking') === talking) && (!sp.eyes || (sp.eyes === 'closed') === shutNow),
+        m: mul(W, mul(this.rest(sp), mul(translate(d.dx, d.dy), open))),
         frame,
         alpha: key.a,
       };

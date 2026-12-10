@@ -36,7 +36,7 @@ describe('loadModel', () => {
     expect(m.sprites[0]).toEqual(newSprite('body', 'body.png', ['idle', 'aim'])); // no "show": every pose
     expect(m.sprites[1].parent).toBe('body');
     expect(m.states[0]).toEqual({ id: 'idle', pose: 'idle', mode: 'hold', durationMs: 1000, lingerMs: 0, recoil: false, bob: false, lean: 0 });
-    expect(m.motion).toEqual({ aimReturn: 4, smooth: 0, talkBounce: 0, lean: { x: 40, y: 25, rot: 3 } });
+    expect(m.motion).toEqual({ aimReturn: 4, smooth: 0, talkBounce: 0, lean: { x: 40, y: 25, rot: 3 }, lively: 1, softBlink: false });
   });
 
   it('refuses files that are not models', () => {
@@ -97,6 +97,21 @@ describe('loadModel', () => {
     expect(bad).toContain('"talk" must be "talking" or "quiet"');
     expect(bad).toContain('"eyes" must be "open" or "closed"');
     expect(bad).toContain('a costume ("switch") needs an "action"');
+  });
+
+  it('reads 3D turns and depth, which are optional', () => {
+    const m = loadModel(v2({ sprites: [{ id: 'head', images: [{ src: 'head.png' }], turn: { x: 12 } }, { id: 'eye', images: [{ src: 'eye.png' }], parent: 'head', depth: 40 }] }));
+    expect(m.sprites[0].turn).toEqual({ x: 12, y: 8 });
+    expect(m.sprites[1].depth).toBe(40);
+    expect(loadModel(v2()).sprites[0]).not.toHaveProperty('turn');
+    const bad = problems(() => loadModel(v2({ sprites: [{ id: 'a', images: [{ src: 'a.png' }], turn: 5, depth: 'far' }] })));
+    expect(bad).toContain('"turn" must be {x, y} in degrees');
+    expect(bad).toContain('"depth" must be a number');
+  });
+
+  it('reads liveliness and soft blink', () => {
+    expect(loadModel(v2({ motion: { lively: 1.6, softBlink: true } })).motion).toMatchObject({ lively: 1.6, softBlink: true });
+    expect(problems(() => loadModel(v2({ motion: { lively: 3 } })))).toContain('motion "lively" must be a number from 0 to 2');
   });
 
   it('checks the sprite tree', () => {
