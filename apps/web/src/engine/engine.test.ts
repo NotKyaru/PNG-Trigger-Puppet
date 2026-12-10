@@ -121,6 +121,7 @@ describe('motion', () => {
   });
 
   it('leans less when not aiming (idle lean 0.35 vs aim 1)', () => {
+    model.motion.lively = 0; // the lean alone, without the lively weight shift
     const idle = new Script(new Engine(model, profile, () => 0.5)); idle.step();
     const aim = new Script(new Engine(model, profile, () => 0.5)); aim.hold('aim').step();
     const idleTx = idle.move(300).step().body.tx, aimTx = aim.move(300).step().body.tx;
@@ -410,6 +411,20 @@ describe('editor still mode', () => {
 });
 
 describe('alive while idle', () => {
+  it('a lively body shifts its weight a little while nothing moves; a calm one stays put', () => {
+    const sway = (lively: number) => {
+      const r = rig();
+      (r.engine as unknown as { model: Model }).model.motion.lively = lively;
+      const xs: number[] = [];
+      for (let t = 0; t < 8000; t += 16) xs.push(r.step(16).body.tx);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(sway(0)).toBe(0);
+    expect(sway(1)).toBeGreaterThan(2);
+    expect(sway(1)).toBeLessThan(20); // a shift of weight, not a dance
+  });
+
+
   it('a blinking part closes its eyes for a moment every few seconds, then opens them', () => {
     const r = rig({ sheet: { blink: true } }); // 4 drawings: open, closing, closing, shut
     const seen: number[] = [];
@@ -729,8 +744,37 @@ describe('bends and round heads', () => {
     expect(stiff.bent).toBe(false);
     expect(Math.abs(stiff.tip - stiff.root)).toBeLessThan(0.01); // a card: one angle
     expect(Math.abs(stiff.root)).toBeGreaterThan(2); // it did swing
-    expect(Math.abs(bendy.root)).toBeLessThan(Math.abs(stiff.root) / 3); // the root barely turns
+    expect(Math.abs(bendy.root)).toBeLessThan(Math.abs(stiff.root) / 2); // the root turns less
     expect(Math.abs(bendy.tip - bendy.root)).toBeGreaterThan(2); // the tip does
+  });
+
+  it('a bendy tip leans further from where it hangs than a stiff one: the bend adds life, it does not damp it', () => {
+    const lean = (bend: number | undefined, dx: number) => {
+      const r = rig({ tail: { ...hair, bend } });
+      r.hold('aim').step();
+      r.move(dx);
+      let f = r.step();
+      for (let i = 0; i < 6; i++) f = r.step();
+      return deg(at(f, 'tail', 5, 0), at(f, 'tail', 5, 9)); // the hang point to the tip
+    };
+    const swing = (bend?: number) => Math.abs(lean(bend, 600) - lean(bend, 0));
+    expect(swing(1)).toBeGreaterThan(swing() * 1.3);
+  });
+
+  it('a bendy part stays in one piece when the clock steps back', () => {
+    const r = rig({ tail: { ...hair, bend: 1, wobble: { x: 0, y: 0, rot: 3, speed: 0.45 } } });
+    r.hold('aim').step();
+    r.run(6000);
+    r.move(600).step();
+    r.step(); // swinging
+    r.now -= 5000; // a clock that jumps back
+    let f = r.step();
+    for (let i = 0; i < 20; i++) f = r.step();
+    const p = f.sprites.tail.pts!, gap = 100 / (GRID - 1); // a runaway bend scrambles the grid: neighbours fly apart
+    for (let j = 0; j + 1 < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const k = 2 * (j * GRID + i), n = k + 2 * GRID;
+      expect(Math.hypot(p[n] - p[k], p[n + 1] - p[k + 1])).toBeLessThan(1.5 * gap);
+    }
   });
 
   it('a bendy part is drawn as drawn in the editor still view', () => {

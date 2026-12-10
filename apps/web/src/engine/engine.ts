@@ -362,7 +362,7 @@ export class Engine {
    */
   update(now: number, input: Input, forcedPose: string | null = null, view = 1, still = false, scrub: number | null = null, clipOf: string | null = null): Frame {
     const { model, profile } = this;
-    const dt = this.last === null ? 0 : Math.min((now - this.last) / 1000, 0.1);
+    const dt = this.last === null ? 0 : Math.max(0, Math.min((now - this.last) / 1000, 0.1)); // a clock that steps back is a pause
     this.last = now;
     const prev = this.prev;
     const held = (a: string) => input.held.includes(a);
@@ -471,9 +471,11 @@ export class Engine {
     const breathe = Math.sin(t * 2.2);
     const lean = model.motion.lean;
     const follow = look?.lean ?? 0;
-    let tx = aimX * lean.x * follow;
+    // lively: the body shifts its weight with the head's own slow sway, a moment after it (calm stays still)
+    const weight = 0.1 * lively * (0.7 * Math.sin((t - 0.6) * 0.53) + 0.3 * Math.sin((t - 0.6) * 1.31 + 1.7));
+    let tx = aimX * lean.x * follow + weight * lean.x;
     let ty = aimY * lean.y * follow + breathe * 3;
-    let rot = aimX * lean.rot * follow;
+    let rot = aimX * lean.rot * follow + weight * lean.rot;
     let bounceY = breathe * 3, bounceRot = 0;
     if (this.bobAmp > 0.001) {
       const bob = Math.sin(t * 9) ** 2 * 8 * this.bobAmp; // a rounded bounce, no hard turn at the bottom
@@ -629,7 +631,8 @@ export class Engine {
         const k = sp.bend!, th0 = tilt + wr, slow = b.slow;
         bendAt = (x, y) => {
           const rx = x - o[0], ry = y - o[1], u = Math.max(0, Math.min(1, (rx * ax + ry * ay) / L));
-          const th = (th0 * (1 - k + k * u) + k * (slow - th0) * u * u) * RAD, c = Math.cos(th), s = Math.sin(th);
+          // the root keeps more of its angle the stiffer it is; toward the tip the swing grows (2x) and trails behind
+          const th = (th0 * (1 - k + 2 * k * u) + k * (slow - th0) * u * u) * RAD, c = Math.cos(th), s = Math.sin(th);
           return [o[0] + rx * c - ry * s + lag[0] * u, o[1] + rx * s + ry * c + lag[1] * u];
         };
       }
