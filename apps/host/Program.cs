@@ -43,7 +43,7 @@ static class Program
 
         Storage.Init();
         Input.SetKeyMap(Config.LoadKeyMap(Storage.ActiveProfileFile));
-        Input.Start(); // raw input window lives on this (UI) thread
+        Input.Start(); // raw input on a thread of its own
         var (micOn, micDevice) = Config.LoadMic(Storage.ActiveProfileFile);
         Mic.Enable(micOn, micDevice);
 

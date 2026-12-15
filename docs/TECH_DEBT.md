@@ -16,9 +16,7 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 | Item | Why it waits |
 |---|---|
 | Textures load at full size (≈121 MB of GPU memory for MeddyV2 in an 800×600 view) (audit #9) | Shrinking them at load would blur the art when the OBS source is made bigger. Fix if a weak GPU runs out of memory |
-| Each mouse or key message costs the app ≈130–160 Kcycles (≈35–40 µs), measured 2026-12-04. Reusing the raw-input buffer didn't help: the cost is the WinForms message dispatch. At 1000 Hz that's ≈4% of one core; at 8000 Hz ≈30% (audit #10) | Fix (raw input on its own thread with a bare message loop) when someone with a 1000+ Hz mouse sees the CPU |
 | The microphone level jitters in silence, so the live stream sends ≈20 messages/s while the mic is on (audit #10) | Pages decide "talking" from the exact level; rounding it changes behavior. Cheap as it is |
-| A key-up lost some other way than locking the PC (a UAC prompt, Ctrl+Alt+Del → Task Manager) leaves that key "held" until it's pressed again (audit #11) | Not reproduced; locking is handled |
 
 ## Dependencies
 
@@ -26,6 +24,12 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 |---|---|
 | TypeScript stays on 6.x (7.0 is out) | svelte-check supports TypeScript 5–6 only. 6.0 still gets security fixes |
 | `npm audit` and `dotnet list package --vulnerable`: clean on 2026-12-04 | — |
+
+## Cleared on 2026-12-15
+
+- A fast mouse no longer costs a slice of a core: raw input has a thread of its own that waits for input, lets a few ms of it gather and reads it in one batch (GetRawInputBuffer), instead of waking the UI thread for every message (audit #10). Measured with injected 1 px moves: at 1000/s 5.4% → 0.8% of one core; at ≈3300/s (the most injection sends) 16% → 0.8%, ≈180 → ≈9 Kcycles a message. Input reaches the stream at most a frame later.
+- A key released during a UAC prompt or Ctrl+Alt+Del no longer stays "held": the app forgets held keys when Windows switches to its secure desktop (checked every 0.5 s), as it already did on Win+L (audit #11).
+- Models saved by 2.0 are a test fixture (apps/web/src/test/meddy-2.0.model.json): later versions must open them and keep every setting.
 
 ## Cleared on 2026-12-11
 

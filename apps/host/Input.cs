@@ -17,7 +17,6 @@ static class Input
     static long x, y;                 // accumulated mouse movement (raw counts)
     static int absX = -1, absY = -1;  // last absolute position, for absolute-mode mice (RDP, tablets)
     static TaskCompletionSource<int>? bindWaiter;
-    static Sink? sink;
     static long stamp; // bumped on every change, so the live stream only rebuilds its message when something happened
 
     /** Changes whenever the snapshot may have changed. */
@@ -25,9 +24,65 @@ static class Input
 
     public static void Start()
     {
-        sink = new Sink();
+        // its own thread with a bare message loop: a fast mouse sends up to 8000 messages a second, and through the
+        // UI thread's WinForms loop each one cost ~35 µs
+        var ready = new TaskCompletionSource();
+        new Thread(() => Pump(ready)) { IsBackground = true, Name = "Raw input" }.Start();
+        ready.Task.GetAwaiter().GetResult(); // a failed registration throws here, as it did on the UI thread
         // locking the PC (Win+L) swallows key-ups: forget what was held, or the model stays in that pose
-        Microsoft.Win32.SystemEvents.SessionSwitch += (_, _) => { lock (Gate) { Held.Clear(); stamp++; } };
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, _) => Forget();
+    }
+
+    static void Forget() { lock (Gate) { Held.Clear(); stamp++; } }
+
+    static void Pump(TaskCompletionSource ready)
+    {
+        try
+        {
+            nint window = CreateWindowEx(0, "Message", null, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, 0, 0); // invisible, message-only
+            if (window == 0) throw new InvalidOperationException("could not make the input window: " + Marshal.GetLastWin32Error());
+            RAWINPUTDEVICE[] devices =
+            [
+                new() { usUsagePage = 1, usUsage = 2, dwFlags = RIDEV_INPUTSINK, hwndTarget = window }, // mouse
+                new() { usUsagePage = 1, usUsage = 6, dwFlags = RIDEV_INPUTSINK, hwndTarget = window }, // keyboard
+            ];
+            if (!RegisterRawInputDevices(devices, (uint)devices.Length, (uint)Marshal.SizeOf<RAWINPUTDEVICE>()))
+                throw new InvalidOperationException("RegisterRawInputDevices failed: " + Marshal.GetLastWin32Error());
+            SetTimer(window, 1, 500, 0);
+        }
+        catch (Exception e) { ready.SetException(e); return; }
+        ready.SetResult();
+
+        bool onDesktop = true;
+        while (true)
+        {
+            // waking up costs far more than reading a message, and a fast mouse sends up to 8 a millisecond: wait for
+            // input, let a few ms of it gather, then read it all at once (at most a frame later on stream)
+            MsgWaitForMultipleObjectsEx(0, 0, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            Thread.Sleep(4);
+            ReadQueued();
+            while (PeekMessage(out var msg, 0, 0, 0, PM_REMOVE))
+            {
+                if (msg.message == WM_INPUT) OnRawInput(msg.lParam); // one that arrived after the batch
+                else if (msg.message == WM_TIMER)
+                {
+                    // a UAC prompt or Ctrl+Alt+Del shows a desktop of its own, and the key-ups land there: forget what was held
+                    bool now = OnUserDesktop();
+                    if (onDesktop && !now) Forget();
+                    onDesktop = now;
+                }
+                DispatchMessage(ref msg); // the window's DefWindowProc frees each WM_INPUT's data
+            }
+        }
+    }
+
+    /** False while Windows shows its secure desktop (UAC, Ctrl+Alt+Del, the lock screen): only Windows may open it. */
+    static bool OnUserDesktop()
+    {
+        nint desktop = OpenInputDesktop(0, false, DESKTOP_READOBJECTS);
+        if (desktop == 0) return false;
+        CloseDesktop(desktop);
+        return true;
     }
 
     public static void SetKeyMap(Dictionary<int, List<string>> map) { lock (Gate) { keyMap = map; stamp++; } }
@@ -74,77 +129,98 @@ static class Input
         _ => 0,
     };
 
+    // only the input thread reads, so these buffers are reused: a key or mouse message takes 40-48 bytes
+    const int BufBytes = 256, BatchBytes = 16384;
+    static readonly nint buf = Marshal.AllocHGlobal(BufBytes), batch = Marshal.AllocHGlobal(BatchBytes);
+    static readonly uint hdr = (uint)(8 + 2 * IntPtr.Size); // RAWINPUTHEADER
+
+    /** All the input queued, in batches (this also takes its WM_INPUT messages off the queue). */
+    static void ReadQueued()
+    {
+        while (true)
+        {
+            uint size = BatchBytes, count = GetRawInputBuffer(batch, ref size, hdr);
+            if (count is 0 or uint.MaxValue) return;
+            lock (Gate)
+                for (nint at = batch; count-- > 0; at = (at + Marshal.ReadInt32(at, 4) + 7) & ~(nint)7) Handle(at); // blocks are 8-byte aligned
+        }
+    }
+
     static void OnRawInput(nint lParam)
     {
-        int hdr = 8 + 2 * IntPtr.Size; // RAWINPUTHEADER
-        uint size = 0;
-        GetRawInputData(lParam, RID_INPUT, 0, ref size, (uint)hdr);
-        nint buf = Marshal.AllocHGlobal((int)size);
-        try
+        uint size = BufBytes;
+        if (GetRawInputData(lParam, RID_INPUT, buf, ref size, hdr) is 0 or uint.MaxValue) return;
+        lock (Gate) Handle(buf);
+    }
+
+    /** One RAWINPUT; call holding Gate. */
+    static void Handle(nint raw)
+    {
+        int type = Marshal.ReadInt32(raw, 0);
+        nint d = raw + (nint)hdr;
+        stamp++;
+        if (type == 1) // RAWKEYBOARD: MakeCode @0, Flags @2, VKey @6
         {
-            if (GetRawInputData(lParam, RID_INPUT, buf, ref size, (uint)hdr) != size) return;
-            int type = Marshal.ReadInt32(buf, 0);
-            nint d = buf + hdr;
-            lock (Gate)
+            int vk = (ushort)Marshal.ReadInt16(d, 6), flags = (ushort)Marshal.ReadInt16(d, 2);
+            bool up = (flags & 1) != 0; // RI_KEY_BREAK
+            if (vk is > 0 and < 255) Set(vk, !up); // first, so a rebind still gets "Shift" (works on both sides)
+            if (Sided(vk, (ushort)Marshal.ReadInt16(d, 0), flags) is > 0 and var side) Set(side, !up);
+        }
+        else if (type == 0) // RAWMOUSE: usFlags @0, usButtonFlags @4, lLastX @12, lLastY @16
+        {
+            int flags = (ushort)Marshal.ReadInt16(d, 0);
+            int btn = (ushort)Marshal.ReadInt16(d, 4);
+            int lx = Marshal.ReadInt32(d, 12), ly = Marshal.ReadInt32(d, 16);
+            if ((flags & 1) == 0) { x += lx; y += ly; }
+            else
             {
-                stamp++;
-                if (type == 1) // RAWKEYBOARD: MakeCode @0, Flags @2, VKey @6
-                {
-                    int vk = (ushort)Marshal.ReadInt16(d, 6), flags = (ushort)Marshal.ReadInt16(d, 2);
-                    bool up = (flags & 1) != 0; // RI_KEY_BREAK
-                    if (vk is > 0 and < 255) Set(vk, !up); // first, so a rebind still gets "Shift" (works on both sides)
-                    if (Sided(vk, (ushort)Marshal.ReadInt16(d, 0), flags) is > 0 and var side) Set(side, !up);
-                }
-                else if (type == 0) // RAWMOUSE: usFlags @0, usButtonFlags @4, lLastX @12, lLastY @16
-                {
-                    int flags = (ushort)Marshal.ReadInt16(d, 0);
-                    int btn = (ushort)Marshal.ReadInt16(d, 4);
-                    int lx = Marshal.ReadInt32(d, 12), ly = Marshal.ReadInt32(d, 16);
-                    if ((flags & 1) == 0) { x += lx; y += ly; }
-                    else
-                    {
-                        var screen = (flags & 2) != 0 ? SystemInformation.VirtualScreen : Screen.PrimaryScreen!.Bounds;
-                        if (absX >= 0) { x += (long)(lx - absX) * screen.Width / 65535; y += (long)(ly - absY) * screen.Height / 65535; }
-                        absX = lx; absY = ly;
-                    }
-                    for (int i = 0; i < ButtonVk.Length; i++)
-                    {
-                        if ((btn & (1 << (2 * i))) != 0) Set(ButtonVk[i], true);
-                        if ((btn & (2 << (2 * i))) != 0) Set(ButtonVk[i], false);
-                    }
-                }
+                var screen = (flags & 2) != 0 ? SystemInformation.VirtualScreen : Screen.PrimaryScreen!.Bounds;
+                if (absX >= 0) { x += (long)(lx - absX) * screen.Width / 65535; y += (long)(ly - absY) * screen.Height / 65535; }
+                absX = lx; absY = ly;
+            }
+            for (int i = 0; i < ButtonVk.Length; i++)
+            {
+                if ((btn & (1 << (2 * i))) != 0) Set(ButtonVk[i], true);
+                if ((btn & (2 << (2 * i))) != 0) Set(ButtonVk[i], false);
             }
         }
-        finally { Marshal.FreeHGlobal(buf); }
     }
 
-    sealed class Sink : NativeWindow
-    {
-        public Sink()
-        {
-            CreateHandle(new CreateParams { Parent = -3 }); // HWND_MESSAGE: invisible message-only window
-            RAWINPUTDEVICE[] devices =
-            [
-                new() { usUsagePage = 1, usUsage = 2, dwFlags = RIDEV_INPUTSINK, hwndTarget = Handle }, // mouse
-                new() { usUsagePage = 1, usUsage = 6, dwFlags = RIDEV_INPUTSINK, hwndTarget = Handle }, // keyboard
-            ];
-            if (!RegisterRawInputDevices(devices, (uint)devices.Length, (uint)Marshal.SizeOf<RAWINPUTDEVICE>()))
-                throw new InvalidOperationException("RegisterRawInputDevices failed: " + Marshal.GetLastWin32Error());
-        }
-
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == WM_INPUT) OnRawInput(m.LParam);
-            base.WndProc(ref m);
-        }
-    }
-
-    const int WM_INPUT = 0x00FF;
-    const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100;
+    const uint WM_INPUT = 0x00FF, WM_TIMER = 0x0113;
+    const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100, DESKTOP_READOBJECTS = 0x0001;
     const int RI_KEY_E0 = 2;
+    const nint HWND_MESSAGE = -3;
+    const uint INFINITE = 0xFFFFFFFF, QS_ALLINPUT = 0x04FF, MWMO_INPUTAVAILABLE = 0x0004, PM_REMOVE = 0x0001;
 
     [StructLayout(LayoutKind.Sequential)]
     struct RAWINPUTDEVICE { public ushort usUsagePage; public ushort usUsage; public uint dwFlags; public nint hwndTarget; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MSG { public nint hwnd; public uint message; public nint wParam; public nint lParam; public uint time; public int ptX, ptY; public uint lPrivate; }
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern nint CreateWindowEx(int exStyle, string className, string? windowName, int style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool PeekMessage(out MSG msg, nint hwnd, uint min, uint max, uint remove);
+
+    [DllImport("user32.dll")]
+    static extern uint MsgWaitForMultipleObjectsEx(uint count, nint handles, uint ms, uint wakeMask, uint flags);
+
+    [DllImport("user32.dll")]
+    static extern uint GetRawInputBuffer(nint data, ref uint size, uint headerSize);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern nint DispatchMessage(ref MSG msg);
+
+    [DllImport("user32.dll")]
+    static extern nuint SetTimer(nint hwnd, nuint id, uint ms, nint callback);
+
+    [DllImport("user32.dll")]
+    static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);
+
+    [DllImport("user32.dll")]
+    static extern bool CloseDesktop(nint desktop);
 
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);

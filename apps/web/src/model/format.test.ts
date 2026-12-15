@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { meddy } from '../test/meddy';
+import { meddy, meddy2 } from '../test/meddy';
 import { addCostume, addStandardStates, FormatError, loadModel, loadProfile, newSprite, unboundActions } from './format';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -42,6 +42,12 @@ describe('loadModel', () => {
   it('refuses files that are not models', () => {
     expect(problems(() => loadModel({ format: 'something-else' }))).toMatch(/Not a PNG-Trigger Puppet model/);
     expect(problems(() => loadModel(null))).toMatch(/Not a PNG-Trigger Puppet model/);
+  });
+
+  it('opens a model saved by 2.0, and saving it again keeps every setting', () => {
+    // a later format may add settings, but must never drop or change what a 2.0 model says
+    const saved = meddy2(), again = JSON.parse(JSON.stringify(loadModel(meddy2())));
+    expect(again).toMatchObject({ ...saved, version: again.version });
   });
 
   it('reads versions 3 and 4, and refuses others with a clear message', () => {
