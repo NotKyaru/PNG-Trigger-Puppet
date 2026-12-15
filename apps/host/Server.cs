@@ -192,14 +192,7 @@ static class Server
 
     static void Activate(NetworkStream s, byte[] body)
     {
-        string? model, profile;
-        try
-        {
-            var req = JsonNode.Parse(body);
-            model = req?["model"]?.GetValue<string>();
-            profile = req?["profile"]?.GetValue<string>();
-        }
-        catch (Exception e) when (Config.IsBadJson(e)) { Fail(s, "400 Bad Request", "Expected {\"model\": id, \"profile\": id}"); return; }
+        string? model = Field(body, "model"), profile = Field(body, "profile"); // not JSON: neither, so nothing changes
         if ((model != null && !Storage.ModelExists(model)) || (profile != null && !Storage.ProfileExists(profile)))
         {
             Fail(s, "404 Not Found", "No such model or profile");
