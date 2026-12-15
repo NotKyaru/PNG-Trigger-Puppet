@@ -256,6 +256,21 @@ describe('sprites', () => {
     }
   });
 
+  it('the stiffest springs keep up instead of ringing apart, even at a slow frame rate', () => {
+    for (const spring of [0, 1]) {
+      const r = rig({ tail: { drag: 0.01, spring } });
+      r.hold('aim').step(100);
+      r.move(300);
+      let worst = 0;
+      for (let i = 0; i < 20; i++) {
+        const f = r.step(100);
+        expect(f.sprites.tail.m.every(Number.isFinite)).toBe(true);
+        worst = Math.max(worst, Math.abs(pivot(f, 'tail')[0] - pivot(f, 'body')[0] - 200));
+      }
+      expect(worst, `spring ${spring}`).toBeLessThan(5);
+    }
+  });
+
   it('a spring knocked to NaN starts again where its part is, instead of vanishing', () => {
     const r = rig({ tail: { drag: 0.5 } });
     r.run(100);

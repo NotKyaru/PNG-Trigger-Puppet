@@ -25,6 +25,21 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 | TypeScript stays on 6.x (7.0 is out) | svelte-check supports TypeScript 5–6 only. 6.0 still gets security fixes |
 | `npm audit` and `dotnet list package --vulnerable`: clean on 2026-12-04 | — |
 
+## Looked at for a 2.x cleanup, kept (2026-12-15)
+
+| Item | Why it stays |
+|---|---|
+| Bending on the CPU (`rig.ts`), not in a shader | ≈100 points per bendy part a frame: microseconds. A shader would also need a CPU copy for masked parts (`fit`) |
+| The hand-written HTTP server (`Server.cs`) | Its own parsing is ≈40 lines; the rest is app logic any server would need. ASP.NET Core adds size, HttpListener can refuse `127.0.0.1` without admin rights |
+| No automated tests for raw input, the mic and the panel's screens | They need a real desktop, mouse and microphone, which CI doesn't have. Checked by hand at each release |
+| Pictures at full size, mic jitter | See Open: their triggers haven't happened |
+
+## Cleared in the 2.x cleanup
+
+- Springs are solved exactly each frame (the damped-spring formula) instead of in 1/120 s steps. They move the same at any
+  frame rate, no longer need the stiffness cap of 80 that stopped them blowing up, and do one calculation a frame instead of
+  2 (at 60 fps) to 12. On Meddy's parts the swing differs from 2.0 by at most ≈1 px of overshoot on a 100 px jump.
+
 ## Cleared on 2026-12-15
 
 - A game run as administrator no longer leaves the puppet silently frozen: on a normal account Windows hides its keys and mouse from us (tested: 300 moves sent, none seen). The app now checks the program in front every 0.5 s; the panel badge says "Can't see <game>" with the fix, and the tray shows a tip once. A copy run as administrator never warns.
@@ -48,7 +63,7 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
   layers and the paper come in hidden, hidden folders go first past 200 layers.
 - **Update art from PSD** refuses when same-name layers changed in number, instead of writing art onto other parts.
 - `absorbPart` refuses a part with its own scale, rotation or poses instead of dropping them.
-- Springs too stiff for the sub-step are capped, a spring gone NaN restarts, a one-frame jump no longer flashes a squash.
+- Springs too stiff for the sub-step are capped (gone in the 2.x cleanup: springs are now exact), a spring gone NaN restarts, a one-frame jump no longer flashes a squash.
 - A close from another program (Stream Deck, AutoHotkey) only hides the window; a crashed panel window is replaced.
 - Windows device names (`con.png`...) are refused or renamed; error messages no longer show folder paths; other sites
   can't frame the pages (`frame-ancestors 'self'`).

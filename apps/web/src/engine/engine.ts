@@ -71,7 +71,6 @@ export interface Art {
 
 const clamp = (v: number, lim = 1) => Math.max(-lim, Math.min(lim, v));
 const RAD = Math.PI / 180;
-const STEP = 1 / 120; // physics sub-step: the same motion at any frame rate
 
 /**
  * Screen px per canvas px of a model fit into the OBS source size the app tells people to set, 1000x1200 (the
@@ -203,7 +202,6 @@ interface Body { p: [number, number]; v: [number, number]; last: [number, number
 export class Engine {
   private prev: Input | null = null;
   private last: number | null = null;
-  private acc = 0;
   private aimX = 0;
   private aimY = 0;
   private recoil = 0;
@@ -529,11 +527,6 @@ export class Engine {
     if (this.wasStill && !still) this.bodies.clear();
     this.wasStill = still;
 
-    // physics sub-steps this frame (fixed size, so the motion doesn't depend on the frame rate)
-    this.acc = Math.min(this.acc + dt, 0.25);
-    const steps = Math.floor(this.acc / STEP);
-    this.acc -= steps * STEP;
-
     const soft = model.motion.softBlink;
     const shut = still ? -1 : this.blink(now, soft);
     // soft blink: open eyes squash shut first, closed ones show only for the middle of the blink
@@ -595,11 +588,14 @@ export class Engine {
       // a spring knocked out of the numbers (NaN) starts again where the part is, instead of vanishing for good
       if (!b || still || !Number.isFinite(b.p[0] + b.p[1] + b.v[0] + b.v[1])) { b = { p: [...target], v: [0, 0], last: null }; this.bodies.set(sp.id, b); }
       if (sp.drag > 0 && !still) {
-        // stiffer than 80 the sub-step can't keep up: the spring rings ever wider and blows up (drag under 0.05)
-        const w0 = Math.min(4 / sp.drag, 80), zeta = 1 - 0.85 * sp.spring;
-        for (let n = 0; n < steps; n++) for (let c = 0; c < 2; c++) {
-          b.v[c] += (w0 * w0 * (target[c] - b.p[c]) - 2 * zeta * w0 * b.v[c]) * STEP;
-          b.p[c] += b.v[c] * STEP;
+        // the damped spring solved exactly over the frame: the same motion at any frame rate and stiffness, no sub-steps
+        const w0 = 4 / sp.drag, a = (1 - 0.85 * sp.spring) * w0; // spring 0..1: at most critically damped
+        const wd = Math.sqrt(Math.max(0, w0 * w0 - a * a)), e = Math.exp(-a * dt);
+        const cos = Math.cos(wd * dt), sin = wd > 1e-9 ? Math.sin(wd * dt) / wd : dt; // sin(wd·dt)/wd, dt at wd = 0
+        for (let j = 0; j < 2; j++) {
+          const x = b.p[j] - target[j], v = b.v[j];
+          b.p[j] = target[j] + e * (x * cos + (v + a * x) * sin);
+          b.v[j] = e * (v * cos - (a * v + w0 * w0 * x) * sin);
         }
       } else b.p = [...target];
       // up/down speed: the middle one of the last three frames. A jump in one frame (the recoil kick, a pose change)
