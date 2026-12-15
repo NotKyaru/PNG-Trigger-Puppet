@@ -5,6 +5,11 @@ using System.Text.Json.Nodes;
 namespace PNGTriggerPuppet.Tests;
 
 // Host checks that need no window, input or microphone: request validation, key mapping and storage.
+// One at a time: they share the host's static state (its data folder, the server's port).
+[CollectionDefinition("Host", DisableParallelization = true)]
+public class HostCollection;
+
+[Collection("Host")]
 public class ValidationTests
 {
     [Theory]
@@ -49,11 +54,11 @@ public class ValidationTests
     [Fact]
     public void IsLocal_accepts_only_this_pc()
     {
-        // the server isn't started here, so its port is 0
-        Assert.True(Server.IsLocal("localhost:0", ""));
-        Assert.True(Server.IsLocal("http://127.0.0.1:0", "http://"));
+        int port = Server.Port; // 0, or the test server's once the import test has started it
+        Assert.True(Server.IsLocal($"localhost:{port}", ""));
+        Assert.True(Server.IsLocal($"http://127.0.0.1:{port}", "http://"));
         Assert.False(Server.IsLocal("evil.com", ""));
-        Assert.False(Server.IsLocal("http://localhost.evil.com:0", "http://"));
+        Assert.False(Server.IsLocal($"http://localhost.evil.com:{port}", "http://"));
         Assert.False(Server.IsLocal(null, "http://"));
     }
 
@@ -109,6 +114,7 @@ public class ValidationTests
 }
 
 // Storage works on Program.DataDir: each test gets its own empty folder.
+[Collection("Host")]
 public class StorageTests : IDisposable
 {
     readonly string dir = Path.Combine(Path.GetTempPath(), "puppet-tests-" + Guid.NewGuid().ToString("N"));
@@ -241,5 +247,56 @@ public class StorageTests : IDisposable
         Storage.WriteSafely(file, [2, 3]);
         Assert.Equal([2, 3], File.ReadAllBytes(file));
         Assert.False(File.Exists(file + ".tmp"));
+    }
+
+    // the real server on a free port, once for all tests: it reads Program.DataDir per request, so each test's folder
+    static readonly Lazy<int> TestServer = new(() =>
+    {
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        Server.Start(port, null);
+        return port;
+    });
+
+    static byte[] Zip(params (string Name, byte[] Data)[] files)
+    {
+        using var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create))
+            foreach (var (name, data) in files)
+                using (var s = zip.CreateEntry(name).Open()) s.Write(data);
+        return ms.ToArray();
+    }
+
+    static int Import(byte[] body, bool fromPanel = true)
+    {
+        int port = TestServer.Value;
+        using var http = new HttpClient();
+        var req = new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{port}/api/import") { Content = new ByteArrayContent(body) };
+        if (fromPanel) req.Headers.Add("Origin", $"http://localhost:{port}");
+        return (int)http.Send(req).StatusCode;
+    }
+
+    [Fact]
+    public void A_shared_model_file_is_imported_only_when_it_is_safe()
+    {
+        byte[] model = Encoding.UTF8.GetBytes("""{ "format": "png-trigger-puppet/model", "name": "Shared" }"""), png = [1, 2, 3];
+
+        Assert.Equal(400, Import([1, 2, 3, 4]));                                                  // not a zip
+        Assert.Equal(400, Import(Zip(("eye.png", png))));                                         // no model.json
+        Assert.Equal(400, Import(Zip(("model.json", "{ \"format\": \"other\" }"u8.ToArray()))));  // not our format
+        Assert.Equal(400, Import(Zip(("model.json", model), ("a/eye.png", png), ("b/EYE.png", png)))); // two files become one name
+        Assert.Equal(400, Import(Zip(("model.json", model), ("con.png", png))));                  // a name Windows keeps for itself
+        Assert.Equal(403, Import(Zip(("model.json", model)), fromPanel: false));                  // only the panel may add models
+        Assert.Empty(Storage.Models());
+
+        Assert.Equal(200, Import(Zip(("model.json", model), ("art/eye.png", png), ("../../evil.png", png), ("notes.txt", png))));
+        var (id, name) = Storage.Models().Single();
+        Assert.Equal(("shared", "Shared"), (id, name));
+        // folders flattened, a path climbing out kept inside by its name, other files left out
+        Assert.Equal(["evil.png", "eye.png", "model.json"], Directory.GetFiles(Path.Combine(Storage.ModelsDir, id)).Select(Path.GetFileName).Order());
+        Assert.False(File.Exists(Path.Combine(dir, "evil.png")));
+        Assert.Empty(Directory.GetDirectories(Storage.ModelsDir, ".import-*")); // no temp folders left behind
     }
 }

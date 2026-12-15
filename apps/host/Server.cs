@@ -49,6 +49,8 @@ static class Server
         }) { IsBackground = true }.Start();
     }
 
+    internal static int Port => port;
+
     internal static bool IsLocal(string? hostOrOrigin, string prefix) =>
         hostOrOrigin == $"{prefix}localhost:{port}" || hostOrOrigin == $"{prefix}127.0.0.1:{port}";
 
