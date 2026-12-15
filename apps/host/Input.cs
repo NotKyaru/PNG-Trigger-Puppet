@@ -154,12 +154,12 @@ static class Input
         return waiter.Task;
     }
 
-    public static string Snapshot(int configVersion)
+    public static string Snapshot(int configVersion, int imageVersion)
     {
         lock (Gate)
         {
             var held = Held.Where(keyMap.ContainsKey).SelectMany(vk => keyMap[vk]).Distinct();
-            return JsonSerializer.Serialize(new { v = configVersion, x, y, held, n = Presses, mic = Mic.Level, blind = blindTo });
+            return JsonSerializer.Serialize(new { v = configVersion, i = imageVersion, x, y, held, n = Presses, mic = Mic.Level, blind = blindTo });
         }
     }
 

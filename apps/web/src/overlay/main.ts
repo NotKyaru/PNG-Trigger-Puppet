@@ -22,7 +22,8 @@ let forced: string | null = null;
 let input: Input = { x: 0, y: 0, held: [], n: {} };
 let fake: Input | null = null; // the panel's Try it buttons, on top of the live input (preview only)
 let seenVersion: number | undefined;
-let imageVersion = 0; // bumped when the panel re-uploads an image under the same name, and on each save (OBS)
+let imageVersion = 0; // bumped when the panel re-uploads an image under the same name, and when a picture changed (OBS)
+let shownImages: number | undefined; // the app's picture count (i) the pictures on screen were loaded at (OBS)
 let postedState: string | null | undefined;
 let panelSent = false; // the panel sent its edits (preview): they win over the saved model, even mid-load
 let loads = 0; // the latest load from the app: an older one that answers late must not replace it
@@ -143,11 +144,17 @@ if (rig) {
   events.onmessage = e => {
     input = JSON.parse(e.data);
     // a (re)started app counts from zero: its first input is the baseline, not a jump from the old stream's last
-    if (reopened) { engine?.resetInput(); reopened = false; }
-    const version = (input as Input & { v?: number }).v;
-    // saved or switched model: load it in place (new image URLs, in case a file changed under its name). The old one
-    // keeps drawing until the new one is built; a save of the same model keeps its costume and hotkey parts.
-    if (!preview && seenVersion !== undefined && version !== seenVersion) { imageVersion++; loadFromServer(); }
+    // (a restarted app's count starts again: whatever it is, the next load takes the pictures fresh)
+    if (reopened) { engine?.resetInput(); reopened = false; shownImages = -1; }
+    const { v: version, i: images } = input as Input & { v?: number; i?: number };
+    // saved or switched model: load it in place. The old one keeps drawing until the new one is built; a save of the
+    // same model keeps its costume and hotkey parts. Pictures load again (new URLs) only if one changed or the model
+    // did: a save of settings alone would send all the art to the graphics card again, a stutter on stream.
+    if (!preview && seenVersion !== undefined && version !== seenVersion) {
+      if (images !== shownImages) imageVersion++;
+      loadFromServer();
+    }
+    if (version !== seenVersion) shownImages = images;
     seenVersion = version;
   };
   loadFromServer();

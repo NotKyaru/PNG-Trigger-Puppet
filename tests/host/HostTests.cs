@@ -269,13 +269,44 @@ public class StorageTests : IDisposable
         return ms.ToArray();
     }
 
-    static int Import(byte[] body, bool fromPanel = true)
+    static int Send(string method, string path, byte[] body, bool fromPanel = true)
     {
         int port = TestServer.Value;
         using var http = new HttpClient();
-        var req = new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{port}/api/import") { Content = new ByteArrayContent(body) };
+        var req = new HttpRequestMessage(new HttpMethod(method), $"http://127.0.0.1:{port}{path}") { Content = new ByteArrayContent(body) };
         if (fromPanel) req.Headers.Add("Origin", $"http://localhost:{port}");
         return (int)http.Send(req).StatusCode;
+    }
+
+    static int Import(byte[] body, bool fromPanel = true) => Send("PUT", "/api/import", body, fromPanel);
+
+    /** The first message of the live stream OBS reads: v = reload the model, i = reload its pictures. */
+    static (int V, int I) Live()
+    {
+        using var http = new HttpClient();
+        using var reader = new StreamReader(http.GetStreamAsync($"http://127.0.0.1:{TestServer.Value}/events").Result);
+        string? line;
+        while ((line = reader.ReadLine()) != null && !line.StartsWith("data: ")) { }
+        var snap = JsonNode.Parse(line![6..])!;
+        return ((int)snap["v"]!, (int)snap["i"]!);
+    }
+
+    [Fact]
+    public void OBS_loads_the_pictures_again_only_when_one_changed_or_the_model_did()
+    {
+        byte[] model = Encoding.UTF8.GetBytes("""{ "format": "png-trigger-puppet/model", "name": "Live" }""");
+        Assert.Equal(200, Import(Zip(("model.json", model), ("eye.png", [1]))));
+        Assert.Equal(200, Send("POST", "/api/activate", """{ "model": "live" }"""u8.ToArray()));
+        var start = Live();
+
+        Assert.Equal(200, Send("PUT", "/model/model.json?model=live", model)); // a save: the model reloads, its pictures don't
+        Assert.Equal((start.V + 1, start.I), Live());
+
+        Assert.Equal(200, Send("PUT", "/model/eye.png?model=live", [2])); // new art under the same name: pictures at the next save
+        Assert.Equal((start.V + 1, start.I + 1), Live());
+
+        Assert.Equal(200, Send("POST", "/api/activate", """{ "model": "live" }"""u8.ToArray())); // a switch: both
+        Assert.Equal((start.V + 2, start.I + 2), Live());
     }
 
     [Fact]

@@ -39,6 +39,10 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 - Springs are solved exactly each frame (the damped-spring formula) instead of in 1/120 s steps. They move the same at any
   frame rate, no longer need the stiffness cap of 80 that stopped them blowing up, and do one calculation a frame instead of
   2 (at 60 fps) to 12. On Meddy's parts the swing differs from 2.0 by at most ≈1 px of overshoot on a 100 px jump.
+- A save no longer makes OBS load every picture again: the live stream counts picture changes (`i`: an upload, another
+  model) apart from saves (`v`), and OBS reloads the art only when that count moved. For Meddy a settings save used to
+  re-read 13 MB of PNGs and re-send ≈121 MB of textures to the graphics card.
+- The import of shared `.puppet` files has a host test (bad zips refused, a good one flattened into the model folder).
 
 ## Cleared on 2026-12-15
 

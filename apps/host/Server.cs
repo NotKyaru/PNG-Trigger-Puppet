@@ -31,6 +31,7 @@ static class Server
     static int port;
     static string? webDir;
     static int version; // bumped whenever what OBS shows changes (save, switch), so OBS pages reload
+    static int images; // bumped when a picture may have changed (uploaded, another model): only then OBS loads them again
     const long MaxUpload = 64L * 1024 * 1024, MaxImport = 300L * 1024 * 1024, MaxUnzipped = 600L * 1024 * 1024;
 
     public static void Start(int listenPort, string? web)
@@ -211,6 +212,7 @@ static class Server
             var (on, device) = Config.LoadMic(Storage.ActiveProfileFile);
             Mic.Enable(on, device);
         }
+        if (model != null) Interlocked.Increment(ref images); // another model may use the same file names
         Interlocked.Increment(ref version);
         SendJson(s, State());
     }
@@ -259,6 +261,7 @@ static class Server
         }
         if (!WriteFile(s, file, body)) return;
         if (isModel) Interlocked.Increment(ref version); // not on images: OBS would flicker while art is uploaded
+        else Interlocked.Increment(ref images); // OBS loads the pictures again at the next save
         Send(s, "200 OK", extraHeaders: $"X-Rev: {Rev(file)}\r\n");
     }
 
@@ -331,6 +334,7 @@ static class Server
         if (id == Storage.ActiveModel)
         {
             Storage.Activate(Storage.Models().Select(m => m.Id).FirstOrDefault() ?? "", null);
+            Interlocked.Increment(ref images);
             Interlocked.Increment(ref version);
         }
         SendJson(s, State());
@@ -421,12 +425,12 @@ static class Server
     {
         Write(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\n");
         string? last = null;
-        var seen = (Stamp: -1L, Mic: -1, Version: -1);
+        var seen = (Stamp: -1L, Mic: -1, Version: -1, Images: -1);
         int idle = 0;
         while (true)
         {
-            var now = (Input.Stamp, Mic.Level, version);
-            string snap = now == seen ? last! : Input.Snapshot(now.version); // nothing happened: skip building the message
+            var now = (Input.Stamp, Mic.Level, version, images);
+            string snap = now == seen ? last! : Input.Snapshot(now.version, now.images); // nothing happened: skip building the message
             seen = now;
             if (snap != last) { Write(s, "data: " + snap + "\n\n"); last = snap; idle = 0; }
             else if (++idle > 250) { Write(s, ": ping\n\n"); idle = 0; } // detects closed clients
