@@ -27,6 +27,7 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 
 ## Cleared on 2026-12-15
 
+- A game run as administrator no longer leaves the puppet silently frozen: on a normal account Windows hides its keys and mouse from us (tested: 300 moves sent, none seen). The app now checks the program in front every 0.5 s; the panel badge says "Can't see <game>" with the fix, and the tray shows a tip once. A copy run as administrator never warns.
 - A fast mouse no longer costs a slice of a core: raw input has a thread of its own that waits for input, lets a few ms of it gather and reads it in one batch (GetRawInputBuffer), instead of waking the UI thread for every message (audit #10). Measured with injected 1 px moves: at 1000/s 5.4% → 0.8% of one core; at ≈3300/s (the most injection sends) 16% → 0.8%, ≈180 → ≈9 Kcycles a message. Input reaches the stream at most a frame later.
 - A key released during a UAC prompt or Ctrl+Alt+Del no longer stays "held": the app forgets held keys when Windows switches to its secure desktop (checked every 0.5 s), as it already did on Win+L (audit #11).
 - Models saved by 2.0 are a test fixture (apps/web/src/test/meddy-2.0.model.json): later versions must open them and keep every setting.

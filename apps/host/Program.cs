@@ -66,6 +66,8 @@ static class Program
         {
             if (!args.Contains("--minimized")) ShowPanel();
             var ui = SynchronizationContext.Current!; // installed by the WinForms controls created above
+            Input.OnBlind = name => ui.Post(_ => tray?.ShowTip("PNG-Trigger Puppet can't see your game",
+                $"{name} runs as administrator, so Windows hides its keys and mouse. Quit PNG-Trigger Puppet (tray icon → Quit), then right-click it → Run as administrator."), null);
             new Thread(() => { while (showSignal.WaitOne()) ui.Post(_ => ShowPanel(), null); }) { IsBackground = true }.Start();
             Application.Run();
         }

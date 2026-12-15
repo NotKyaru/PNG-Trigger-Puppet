@@ -17,6 +17,8 @@ export interface Input {
   held: string[];
   n: Record<string, number>;
   mic?: number;
+  /** The program in front, when Windows hides its keys and mouse from us (it runs as administrator). */
+  blind?: string;
 }
 
 export interface Transform {

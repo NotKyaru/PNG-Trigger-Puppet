@@ -82,6 +82,15 @@ public class ValidationTests
     public void Shift_Ctrl_and_Alt_also_report_their_side(int vk, int makeCode, int flags, int sided) =>
         Assert.Equal(sided, Input.Sided(vk, makeCode, flags));
 
+    [Fact]
+    public void Reads_a_programs_rights_and_never_counts_its_own_as_above()
+    {
+        int own = Input.LevelOf(Environment.ProcessId);
+        Assert.True(own >= 0x2000, $"own level {own:x}"); // medium (normal) or high (administrator)
+        Assert.False(Input.RunsAbove(Environment.ProcessId));
+        Assert.Equal(0, Input.LevelOf(int.MaxValue - 1)); // no such process: never warned about
+    }
+
     [Theory]
     [InlineData(CloseReason.ApplicationExitCall, true)] // tray Quit
     [InlineData(CloseReason.WindowsShutDown, true)]     // shutdown or logoff

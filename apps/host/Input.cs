@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -18,6 +19,11 @@ static class Input
     static int absX = -1, absY = -1;  // last absolute position, for absolute-mode mice (RDP, tablets)
     static TaskCompletionSource<int>? bindWaiter;
     static long stamp; // bumped on every change, so the live stream only rebuilds its message when something happened
+    static string blindTo = ""; // the program last in front whose input Windows hides from us (it runs as administrator)
+    static bool warned;
+
+    /** Called once, from the input thread, the first time a program in front hides its input from us. */
+    public static Action<string>? OnBlind;
 
     /** Changes whenever the snapshot may have changed. */
     public static long Stamp => Interlocked.Read(ref stamp);
@@ -70,10 +76,59 @@ static class Input
                     bool now = OnUserDesktop();
                     if (onDesktop && !now) Forget();
                     onDesktop = now;
+                    CheckForeground();
                 }
                 DispatchMessage(ref msg); // the window's DefWindowProc frees each WM_INPUT's data
             }
         }
+    }
+
+    /**
+     * Windows hides keys and mouse from a program while one running above it (as administrator, when we don't) is in
+     * front: many games with anti-cheat do. Our own window in front keeps what was there before, so the panel still
+     * says it after an Alt+Tab out of the game.
+     */
+    static void CheckForeground()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out int pid);
+        if (pid == 0 || pid == Environment.ProcessId) return;
+        string above = RunsAbove(pid) ? NameOf(pid) : "";
+        if (above == blindTo) return;
+        lock (Gate) { blindTo = above; stamp++; }
+        if (above != "" && !warned) { warned = true; OnBlind?.Invoke(above); }
+    }
+
+    static readonly int ownLevel = LevelOf(Environment.ProcessId);
+
+    internal static bool RunsAbove(int pid) => LevelOf(pid) > ownLevel;
+
+    /**
+     * A process's integrity level (0x2000 a normal program, 0x3000 one run as administrator). A token we may not read
+     * belongs to a higher one. 0 when the process can't be opened at all.
+     */
+    // shortcut: a protected process that refuses even this query reads as 0 (never warned about), add a check if such a game shows up
+    internal static int LevelOf(int pid)
+    {
+        nint process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == 0) return 0;
+        try
+        {
+            if (!OpenProcessToken(process, TOKEN_QUERY, out nint token)) return Marshal.GetLastWin32Error() == ERROR_ACCESS_DENIED ? int.MaxValue : 0;
+            nint label = Marshal.AllocHGlobal(64);
+            try
+            {
+                if (!GetTokenInformation(token, TokenIntegrityLevel, label, 64, out _)) return 0;
+                nint sid = Marshal.ReadIntPtr(label); // TOKEN_MANDATORY_LABEL: the level is the SID's last part
+                return Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)Marshal.ReadByte(GetSidSubAuthorityCount(sid)) - 1));
+            }
+            finally { Marshal.FreeHGlobal(label); CloseHandle(token); }
+        }
+        finally { CloseHandle(process); }
+    }
+
+    static string NameOf(int pid)
+    {
+        try { using var p = Process.GetProcessById(pid); return p.ProcessName; } catch (ArgumentException) { return "A program"; }
     }
 
     /** False while Windows shows its secure desktop (UAC, Ctrl+Alt+Del, the lock screen): only Windows may open it. */
@@ -104,7 +159,7 @@ static class Input
         lock (Gate)
         {
             var held = Held.Where(keyMap.ContainsKey).SelectMany(vk => keyMap[vk]).Distinct();
-            return JsonSerializer.Serialize(new { v = configVersion, x, y, held, n = Presses, mic = Mic.Level });
+            return JsonSerializer.Serialize(new { v = configVersion, x, y, held, n = Presses, mic = Mic.Level, blind = blindTo });
         }
     }
 
@@ -190,6 +245,8 @@ static class Input
     const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100, DESKTOP_READOBJECTS = 0x0001;
     const int RI_KEY_E0 = 2;
     const nint HWND_MESSAGE = -3;
+    const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, TOKEN_QUERY = 0x0008;
+    const int ERROR_ACCESS_DENIED = 5, TokenIntegrityLevel = 25;
     const uint INFINITE = 0xFFFFFFFF, QS_ALLINPUT = 0x04FF, MWMO_INPUTAVAILABLE = 0x0004, PM_REMOVE = 0x0001;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -215,6 +272,30 @@ static class Input
 
     [DllImport("user32.dll")]
     static extern nuint SetTimer(nint hwnd, nuint id, uint ms, nint callback);
+
+    [DllImport("user32.dll")]
+    static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
+
+    [DllImport("kernel32.dll")]
+    static extern nint OpenProcess(uint access, bool inherit, int pid);
+
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(nint handle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool OpenProcessToken(nint process, uint access, out nint token);
+
+    [DllImport("advapi32.dll")]
+    static extern bool GetTokenInformation(nint token, int kind, nint data, int length, out int needed);
+
+    [DllImport("advapi32.dll")]
+    static extern nint GetSidSubAuthority(nint sid, uint index);
+
+    [DllImport("advapi32.dll")]
+    static extern nint GetSidSubAuthorityCount(nint sid);
 
     [DllImport("user32.dll")]
     static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);

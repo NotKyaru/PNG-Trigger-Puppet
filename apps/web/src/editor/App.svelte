@@ -43,6 +43,7 @@
   function onbeforeunload(e: BeforeUnloadEvent) {
     if (isDirty()) e.preventDefault();
   }
+  const blind = $derived(app.connected && app.input.blind); // a game run as administrator: we see nothing of it
 </script>
 
 <svelte:window {onkeydown} {onbeforeunload} {onfocusin} {onfocusout} onfocus={refreshLibrary} /> <!-- back in the window: models may have changed (F5 is off in the app) -->
@@ -64,9 +65,11 @@
       <button class="edit-toggle" onclick={() => (app.view = 'panel')} title="Back to the main screen">← Done</button>
     {/if}
     <div class="spacer"></div>
-    <div class="status" title={app.connected ? 'Tracking your keyboard and mouse' : 'Not connected to PNG-Trigger Puppet'}>
-      <span class="led" class:on={app.connected} class:bad={!app.connected}></span>
-      <span class="status-text">{app.connected ? 'Tracking' : 'Not connected'}</span>
+    <div class="status" title={!app.connected ? 'Not connected to PNG-Trigger Puppet' : blind
+      ? `${blind} runs as administrator, so Windows hides its keys and mouse. Quit PNG-Trigger Puppet (tray icon → Quit), then right-click PNGTriggerPuppet.exe → Run as administrator.`
+      : 'Tracking your keyboard and mouse'}>
+      <span class="led" class:on={app.connected && !blind} class:bad={!app.connected || blind}></span>
+      <span class="status-text">{!app.connected ? 'Not connected' : blind ? `Can't see ${blind}` : 'Tracking'}</span>
     </div>
     <div class="tools" role="group" aria-label="Undo and redo">
       <button class="icon" disabled={!app.canUndo} onclick={undo} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
