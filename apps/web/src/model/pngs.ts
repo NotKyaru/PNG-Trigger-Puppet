@@ -1,8 +1,10 @@
 // A new model from loose images (a folder of PNGs, no PSD): each one a part, stacked in file-name order
-// (first = back). Images all the same size are taken as full-canvas layers, placed as they are; otherwise
-// they're centred on a canvas as big as the largest. Mouths and eyes are guessed from the file names
-// (mouth_open, mouth_closed, blink, eyes_closed...) so they follow the microphone and blink at once.
+// (first = back; Photoshop's "Export Layers to Files" in layer order). Images all the same size are taken as
+// full-canvas layers, placed as they are; otherwise they're centred on a canvas as big as the largest. Mouths and
+// eyes are guessed from the file names (mouth_open, mouth_closed, blink, eyes_closed...) so they follow the
+// microphone and blink at once; hair (hair_front, bangs, ponytail...) swings.
 // Pure and unit-tested; editor/pngsImport.ts reads the files and packs the .puppet.
+import { applyPreset } from '../editor/rig/presets'; // pure: physics values only
 import { MODEL_FORMAT, MODEL_VERSION, newSprite, type Model, type Sprite } from './format';
 import { MAX_LAYERS, MAX_SIDE, slug, unique } from './psd';
 
@@ -32,19 +34,40 @@ export function guessVisibility(name: string): Pick<Sprite, 'talk' | 'eyes'> {
   return {};
 }
 
+/** Names of parts that swing like hair. Not \b: "hair_front" counts (_ is a word character), "hairclip" doesn't. */
+export const HAIR = /(^|[^a-z])(hair|bangs|fringe|ponytails?|pigtails?|twintails?|braids?|ahoge)([^a-z]|$)/i;
+
+/**
+ * The other half of a named pair: with only closed eyes named, parts named eyes are the open ones; with only an open
+ * mouth named, parts named mouth, idle or closed are the quiet one. Returns the parts it set.
+ */
+export function pairAlternates(parts: { s: Sprite; name: string }[]) {
+  const set: Sprite[] = [];
+  const plain = (p: { s: Sprite; name: string }, re: RegExp) => !p.s.eyes && !p.s.talk && re.test(` ${words(p.name)} `);
+  if (parts.some(p => p.s.eyes === 'closed') && !parts.some(p => p.s.eyes === 'open' && !p.s.look)) // pupils don't count
+    for (const p of parts) if (plain(p, /\beyes?\b/)) { p.s.eyes = 'open'; set.push(p.s); }
+  if (parts.some(p => p.s.talk === 'talking') && !parts.some(p => p.s.talk === 'quiet'))
+    for (const p of parts) if (plain(p, /\b(mouth|idle|closed)\b/)) { p.s.talk = 'quiet'; set.push(p.s); }
+  return set;
+}
+
 export function planPngs(images: LooseImage[], name: string): PngsPlan {
   if (!images.length) throw new Error('Pick one or more images');
   if (images.length > MAX_LAYERS) throw new Error(`That is ${images.length} images; at most ${MAX_LAYERS} are supported`);
   const big = images.find(i => i.w > MAX_SIDE || i.h > MAX_SIDE || i.w < 1 || i.h < 1);
   if (big) throw new Error(`${big.name} is ${big.w}×${big.h}: images can be 1 to ${MAX_SIDE} px on a side`);
   const order = images.map((img, i) => ({ img, i })).sort((a, b) => a.img.name.localeCompare(b.img.name, undefined, { numeric: true, sensitivity: 'base' }));
+  // Photoshop's "Export Layers to Files" names them <document>_0000_<layer>, numbered from the top layer
+  const exported = images.every(i => /_\d{4}_/.test(i.name));
+  if (exported) order.reverse();
+  const guesses = exported ? ['Photoshop numbered these files: they are stacked as its layers were'] : [];
   const W = Math.max(...images.map(i => i.w)), H = Math.max(...images.map(i => i.h));
   const sameSize = images.every(i => i.w === W && i.h === H);
   const warnings = sameSize || images.length === 1 ? [] : ['The images are different sizes: they are centred on the canvas, drag them into place in RIG'];
 
-  const ids = new Set<string>(), files = new Array<string>(images.length), guesses: string[] = [], sprites: Sprite[] = [];
+  const ids = new Set<string>(), files = new Array<string>(images.length), sprites: Sprite[] = [];
   order.forEach(({ img, i }, z) => {
-    const id = unique(slug(img.name.replace(/\.[^.]+$/, '')) || 'part', ids);
+    const id = unique(slug((exported ? img.name.replace(/^.*?_\d{4}_/, '') : img.name).replace(/\.[^.]+$/, '')) || `part-${z + 1}`, ids);
     const ext = /\.(png|jpe?g|webp|gif)$/i.exec(img.name)?.[0].toLowerCase() ?? '.png';
     files[i] = id + ext;
     const sp = newSprite(id, files[i], ['idle']);
@@ -53,13 +76,13 @@ export function planPngs(images: LooseImage[], name: string): PngsPlan {
     const v = guessVisibility(img.name);
     if (v.talk) { sp.talk = v.talk; guesses.push(`${img.name}: shows only while ${v.talk === 'talking' ? 'talking' : 'quiet'}`); }
     if (v.eyes) { sp.eyes = v.eyes; guesses.push(`${img.name}: shows only while the eyes are ${v.eyes === 'open' ? 'open' : 'blinking shut'}`); }
+    if (!v.talk && !v.eyes && HAIR.test(img.name)) { applyPreset(sp, 'hair', 1); guesses.push(`${img.name}: swings like hair`); }
     sprites.push(sp);
   });
-  // closed eyes without a matching open pair: plain "eyes" parts are the open ones
-  if (sprites.some(s => s.eyes === 'closed') && !sprites.some(s => s.eyes === 'open'))
-    for (const s of sprites) if (!s.eyes && !s.talk && /\beyes?\b/.test(` ${words(s.id)} `)) { s.eyes = 'open'; guesses.push(`${s.id}: shows only while the eyes are open`); }
+  for (const s of pairAlternates(sprites.map((s, z) => ({ s, name: order[z].img.name }))))
+    guesses.push(`${s.id}: shows only while ${s.eyes ? 'the eyes are open' : 'quiet'}`);
   const talks = sprites.some(s => s.talk);
-  if (talks) guesses.push('The model hops 30 px when you start talking (Live panel: Hop on talking)');
+  if (talks) guesses.push('The model hops 30 px when you start talking (Mic menu: Hop when I start talking)');
 
   const model: Model = {
     format: MODEL_FORMAT,

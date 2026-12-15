@@ -25,7 +25,7 @@
   function drop(e: DragEvent, parent: string) {
     e.preventDefault();
     over = '';
-    if (!dragging || dragging === parent) return;
+    if (!dragging || dragging === parent) { dragging = ''; return; }
     if (!setParent(model, dragging, parent)) toast(`"${parent}" is inside "${dragging}": that would make a loop`);
     dragging = '';
   }
@@ -51,14 +51,15 @@
     const usual = name === 'reload' || name === 'aim';
     if (!usual) addCostume(model, name);
     pose = name;
-    toast(usual ? `Pose "${name}" added with its usual rule.` : `Pose "${name}" added as a costume: bind its key under Keybinds to switch to it.`);
+    toast(usual ? `Pose "${name}" added with its usual rule.` : `Pose "${name}" added as a costume: to switch to it, give it a key in Keybinds (← PANEL).`);
   }
 
   function remove() {
     const s = model.sprites.find(x => x.id === app.sprite);
     if (!s) return toast('Select a sprite first');
     if (model.sprites.length < 2) return toast('A model needs at least one sprite');
-    if (!confirm(`Remove "${s.id}"? Its image file stays in the model folder; its children move up a level.`)) return;
+    const keyed = model.states.some(st => st.keys?.[s.id]);
+    if (!confirm(`Remove "${s.id}"${keyed ? ' and its animation keys' : ''}? Its image file stays in the model folder; its children move up a level.`)) return;
     removeSprite(model, s.id);
     app.sprite = '';
   }
@@ -82,6 +83,7 @@
         tabindex="-1"
         draggable="true"
         ondragstart={e => { dragging = s.id; e.dataTransfer?.setData('text/plain', s.id); }}
+        ondragend={() => { dragging = ''; over = ''; }}
         ondragover={e => { e.preventDefault(); over = s.id; }}
         ondragleave={() => (over = '')}
         ondrop={e => drop(e, s.id)}

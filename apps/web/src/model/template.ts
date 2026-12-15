@@ -47,5 +47,14 @@ function layer(name: string, ovals: Oval[]): Layer {
 /** The template as a PSD for ag-psd's writePsd: one "idle" group (add "reload" and "aim" groups for those poses). */
 export function templatePsd(): Psd {
   const children = TEMPLATE_LAYERS.map(l => ({ ...layer(l.name, l.ovals), hidden: !!l.hidden, opacity: l.opacity ?? 1 }));
-  return { width: TEMPLATE_SIZE, height: TEMPLATE_SIZE, children: [{ name: 'idle', opened: true, children }] };
+  // the flattened picture that file previews show (else black): the visible layers on white paper
+  const N = TEMPLATE_SIZE, flat = new Uint8ClampedArray(N * N * 4).fill(255);
+  for (const l of children) if (!l.hidden) {
+    const { width: w, height: h, data } = l.imageData!;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4, a = (data[i + 3] / 255) * l.opacity, o = ((y + l.top!) * N + x + l.left!) * 4;
+      for (let k = 0; a && k < 3; k++) flat[o + k] = data[i + k] * a + flat[o + k] * (1 - a);
+    }
+  }
+  return { width: N, height: N, imageData: { width: N, height: N, data: flat } as unknown as ImageData, children: [{ name: 'idle', opened: true, children }] };
 }

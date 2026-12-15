@@ -26,6 +26,7 @@
   let time = $state(0);
   let onion = $state(false);
   let canvas: RigCanvas;
+  let sizes = $state<Record<string, [number, number]>>({});
   const hotkeys = $derived([...new Set([...app.model?.sprites.flatMap(s => (s.toggle ? [s.toggle] : [])) ?? [], ...app.model?.states.flatMap(s => (s.mode === 'switch' && s.action ? [s.action] : [])) ?? []])]);
 
   const TOOLS: { id: Tool; key: string; label: string; hint: string }[] = [
@@ -40,12 +41,25 @@
     mode = m;
     if (m === 'animate') {
       const states = app.model?.states ?? [];
-      if (!states.some(s => s.id === clip)) clip = (states.find(s => s.keys) ?? states.find(s => s.mode === 'press') ?? states[0])?.id ?? '';
+      if (!states.some(s => s.id === clip)) clip = firstClip();
       const st = states.find(s => s.id === clip);
       if (st) pose = st.pose;
       if (tool !== 'move' && tool !== 'rotate') tool = 'move';
     }
   }
+
+  /** The animation to open: one with keys, else one that plays once, else the first rule. */
+  function firstClip() {
+    const states = app.model?.states ?? [];
+    return (states.find(s => s.keys) ?? states.find(s => s.mode === 'press') ?? states[0])?.id ?? '';
+  }
+  // an undo or a deleted pose or rule can take away the one on screen: fall back to one that exists
+  $effect(() => {
+    const m = app.model;
+    if (!m) return;
+    if (!m.poses.includes(pose)) pose = m.poses[0] ?? '';
+    if (clip && !m.states.some(s => s.id === clip)) clip = firstClip();
+  });
 
   const tap = (a: string) => (fake = { ...fake, n: { ...fake.n, [a]: (fake.n[a] ?? 0) + 1 } });
   const hold = (a: string, on: boolean) =>
@@ -56,6 +70,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
+    if (app.binding) return; // the key is being bound to an action, not meant for the tools
     if (e.ctrlKey || e.altKey || e.metaKey || t.closest('input, select, textarea')) return;
     const k = e.key.toLowerCase();
     const found = tools.find(x => x.key.toLowerCase() === k);
@@ -71,7 +86,7 @@
   {#if problems().length}
     <section class="problems rig-problems">
       <h2>Problems · fix these to save</h2>
-      <ul>{#each problems() as p (p)}<li>{p}</li>{/each}</ul>
+      <ul>{#each problems() as p, i (i)}<li>{p}</li>{/each}</ul>
     </section>
   {/if}
   {#if mode !== 'test'}<SpriteTree bind:pose />{/if}
@@ -103,7 +118,7 @@
         <span class="dim hint-line">Editing <b>{pose}</b> (pick the pose above the parts list). {TOOLS.find(t => t.id === tool)?.hint} Alt+click picks the part behind; middle-drag pans.</span>
       </div>
     {/if}
-    <RigCanvas bind:this={canvas} {pose} testing={mode === 'test'} {live} bind:fake {tool} {speed} {shakes}
+    <RigCanvas bind:this={canvas} {pose} testing={mode === 'test'} {live} bind:fake {tool} {speed} {shakes} bind:sizes
       clip={mode === 'animate' ? clip : ''} {time} animate={mode === 'animate'} onion={mode === 'animate' && onion} />
     {#if mode === 'animate'}
       <Timeline {clip} bind:time {speed} bind:onion />
@@ -123,5 +138,5 @@
       </div>
     {/if}
   </div>
-  {#if mode === 'build'}<Inspector />{:else if mode === 'animate'}<KeyPanel bind:clip bind:time bind:pose />{/if}
+  {#if mode === 'build'}<Inspector {sizes} />{:else if mode === 'animate'}<KeyPanel bind:clip bind:time bind:pose />{/if}
 </div>

@@ -92,12 +92,14 @@ export function removeDrawing(model: Model, id: string, j: number) {
 
 /**
  * Makes part `from` the next drawing of part `into` (a layer drawn twice in the PSD: open and closed hand),
- * where it is on the canvas now. `from` goes away like removeSprite.
+ * where it is on the canvas now. `from` goes away like removeSprite. Refused (false) when `from` would lose
+ * something: a size or turn of its own, or a pose `into` doesn't show in.
  */
 export function absorbPart(model: Model, into: string, from: string) {
   const a = model.sprites.find(x => x.id === into), b = model.sprites.find(x => x.id === from);
   if (!a || !b || a === b) return false;
-  // shortcut: b's own scale and rotation are dropped, it takes a's; fine for layers of one PSD (scale 1, no rotation)
+  if (a.scale !== b.scale || a.rot !== b.rot || b.show.some(p => !a.show.includes(p))) return false;
+  // shortcut: b's physics, keys and other settings go, it moves like a; fine for layers of one PSD, upgrade if parts with their own motion get merged
   a.images.push(...b.images.map(d => ({ src: d.src, dx: (b.at[0] - a.at[0]) / a.scale + d.dx, dy: (b.at[1] - a.at[1]) / a.scale + d.dy })));
   removeSprite(model, from);
   return true;

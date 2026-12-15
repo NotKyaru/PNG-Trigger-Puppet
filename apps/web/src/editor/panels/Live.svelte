@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { app, copyObsLink, OBS_URL } from '../store.svelte';
   import { keyName } from '../keys';
+  import { fieldNumber } from '../rules';
 
   const actions = $derived(Object.entries(app.profile?.keys ?? {}));
 
@@ -52,13 +53,13 @@
         </div>
         <select value={app.profile.mic.device ?? ''} onchange={e => { if (e.currentTarget.value) app.profile!.mic.device = e.currentTarget.value; else delete app.profile!.mic.device; }} aria-label="Which microphone">
           <option value="">Windows default</option>
-          {#each [...new Set([...(app.library.mics ?? []), ...(app.profile.mic.device ? [app.profile.mic.device] : [])])] as d (d)}<option value={d}>{d}</option>{/each}
+          {#each [...new Set([...(app.library.mics ?? []), ...(app.profile.mic.device ? [app.profile.mic.device] : [])])] as d (d)}<option value={d}>{d}{app.library.micMissing && d === app.profile.mic.device && !app.library.mics?.includes(d) ? ' (not found: using the Windows default)' : ''}</option>{/each}
         </select>
         <input type="range" min="1" max="100" bind:value={app.profile.mic.threshold} aria-label="Talking starts at this level" title="Talking starts at this level" />
       {/if}
     </div>
     {#if app.profile.mic.on}
-      <label class="field"><span>Hop on talking</span><span class="pair"><input type="number" min="0" max="200" step="5" bind:value={app.model.motion.talkBounce} /><span class="dim">px, when you start (this model)</span></span></label>
+      <label class="field"><span>Hop on talking</span><span class="pair"><input type="number" min="0" max="500" step="5" value={app.model.motion.talkBounce} onchange={e => (app.model!.motion.talkBounce = fieldNumber(e.currentTarget, app.model!.motion.talkBounce, 0, 500))} /><span class="dim">px, when you start (this model)</span></span></label>
       <p class="hint">Parts set to show only while talking (Rig, Visibility) follow your voice. Save once to switch the microphone on or off; nothing is recorded.</p>
     {/if}
     <label class="field" title="Glances of a head that turns, breathing, how far talking mouths open with your voice, how far the body lags the head. 0 = calm: the plain motion"><span>Liveliness</span><span class="pair"><input type="range" min="0" max="2" step="0.1" bind:value={app.model.motion.lively} /><span class="dim">{app.model.motion.lively.toFixed(1)} (this model)</span></span></label>

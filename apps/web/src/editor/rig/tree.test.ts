@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadModel, type Model } from '../../model/format';
+import { meddy } from '../../test/meddy';
 import { absorbPart, freeFileName, freeId, isWithin, removeDrawing, removeKey, removeSprite, moveKeys, renameSprite, rows, setKey, setParent } from './tree';
 
 const model = (): Model => loadModel({
@@ -99,6 +100,18 @@ describe('drawings', () => {
     expect(tail.images[1]).toEqual({ src: 'head.png', dx: 30, dy: 40 });
     expect(m.sprites.find(s => s.id === 'hat')!.parent).toBe('body'); // head's child moved up
     expect(absorbPart(m, 'tail', 'tail')).toBe(false);
+  });
+
+  it('a part with its own size or poses is not merged: they would be lost', () => {
+    const m = loadModel(meddy());
+    const before = JSON.stringify(m);
+    expect(absorbPart(m, 'body', 'aim-sketch')).toBe(false); // scale 2.09 vs 1, and shows in aim where body doesn't
+    expect(JSON.stringify(m)).toBe(before);
+    const sketch = m.sprites.find(s => s.id === 'aim-sketch')!;
+    sketch.scale = 1;
+    expect(absorbPart(m, 'body', 'aim-sketch')).toBe(false); // still the aim pose
+    m.sprites.find(s => s.id === 'body')!.show.push('aim');
+    expect(absorbPart(m, 'body', 'aim-sketch')).toBe(true);
   });
 });
 

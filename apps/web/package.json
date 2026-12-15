@@ -1,7 +1,7 @@
 {
   "name": "png-trigger-puppet-web",
   "private": true,
-  "version": "0.2.0",
+  "version": "2.0.0",
   "description": "PNG-Trigger Puppet pages: the model overlay (OBS) and the control panel",
   "type": "module",
   "scripts": {

@@ -4,8 +4,15 @@
 
 export const MODEL_FORMAT = 'png-trigger-puppet/model';
 export const PROFILE_FORMAT = 'png-trigger-puppet/profile';
-export const MODEL_VERSION = 3;
+/** 4 since 2.0, so a 1.x app (it reads 3 only) refuses a 2.0 model instead of dropping its head turns, depth, pupils, brows and bend. */
+export const MODEL_VERSION = 4;
+/** Model versions this app reads: 3 is 4 without the 2.0 fields, which all have defaults. */
+const MODEL_VERSIONS = [3, MODEL_VERSION];
 export const PROFILE_VERSION = 1;
+/** Most parts a model can have. */
+export const MAX_SPRITES = 1000;
+/** Most a pupil looks around or a brow lifts, in px. */
+export const MAX_FACE_MOVE = 1000;
 /** Firing kicks recoil in states that allow it; this action name means "shoot". */
 export const FIRE_ACTION = 'fire';
 
@@ -201,15 +208,18 @@ export const isPlainFileName = (s: unknown): s is string =>
   typeof s === 'string' && /^[\w\-. ()]{1,199}$/.test(s) && !s.startsWith('.');
 export const isId = (s: unknown): s is string => typeof s === 'string' && /^[\w-]{1,40}$/.test(s);
 
-// Only the current versions are read: anything else is refused with a clear message.
-function checkHeader(doc: unknown, format: string, version: number, what: string): any {
+// Only the versions listed are read: anything else is refused with a clear message.
+function checkHeader(doc: unknown, format: string, versions: readonly number[], what: string): any {
   if (!isObj(doc) || doc.format !== format) throw new FormatError([`Not a PNG-Trigger Puppet ${what} ("format" must be "${format}")`]);
-  if (doc.version !== version) throw new FormatError([`This ${what} is format version ${doc.version}: this PNG-Trigger Puppet reads version ${version} only`]);
+  const v = doc.version, newest = Math.max(...versions);
+  if (!isNum(v)) throw new FormatError([`This ${what}'s format "version" must be a number, like ${newest}`]);
+  if (v > newest) throw new FormatError([`This ${what} was made with a newer PNG-Trigger Puppet: update the app to open it`]);
+  if (!versions.includes(v)) throw new FormatError([`This ${what} is format version ${v}: this PNG-Trigger Puppet reads version ${versions.join(' and ')}`]);
   return doc;
 }
 
 export function loadModel(doc: unknown): Model {
-  const m = checkHeader(doc, MODEL_FORMAT, MODEL_VERSION, 'model');
+  const m = checkHeader(doc, MODEL_FORMAT, MODEL_VERSIONS, 'model');
   const problems: string[] = [];
   const num = (v: unknown, fallback: number, where: string, min = -Infinity, max = Infinity) => {
     if (v === undefined) return fallback;
@@ -236,6 +246,8 @@ export function loadModel(doc: unknown): Model {
   const sprites: Sprite[] = [];
   const ids = new Set<string>();
   if (!Array.isArray(m.sprites) || m.sprites.length === 0) problems.push('The model needs at least one sprite (image)');
+  // also keeps the parent-loop check below quick: each part walks up its parents
+  else if (m.sprites.length > MAX_SPRITES) problems.push(`The model has ${m.sprites.length} parts: the most is ${MAX_SPRITES}`);
   else m.sprites.forEach((s: any, i: number) => {
     const where = `sprite ${i + 1}${isObj(s) && typeof s.id === 'string' ? ` "${s.id}"` : ''}`;
     if (!isObj(s)) { problems.push(`${where} is not an object`); return; }
@@ -304,9 +316,9 @@ export function loadModel(doc: unknown): Model {
     }
     else if (s.turn !== undefined) problems.push(`${where}: "turn" must be {x, y} in degrees`);
     if (s.depth !== undefined) sprite.depth = num(s.depth, 0, `${where}: "depth"`, -10000, 10000);
-    if (isObj(s.look)) sprite.look = { x: num(s.look.x, 8, `${where}: look "x"`, 0, 1000), y: num(s.look.y, 4, `${where}: look "y"`, 0, 1000) };
+    if (isObj(s.look)) sprite.look = { x: num(s.look.x, 8, `${where}: look "x"`, 0, MAX_FACE_MOVE), y: num(s.look.y, 4, `${where}: look "y"`, 0, MAX_FACE_MOVE) };
     else if (s.look !== undefined) problems.push(`${where}: "look" must be {x, y} in px`);
-    if (s.brow !== undefined) sprite.brow = num(s.brow, 12, `${where}: "brow"`, 0, 1000);
+    if (s.brow !== undefined) sprite.brow = num(s.brow, 12, `${where}: "brow"`, 0, MAX_FACE_MOVE);
     if (s.bend !== undefined) sprite.bend = num(s.bend, 0, `${where}: "bend"`, 0, 1);
     sprites.push(sprite);
   });
@@ -416,7 +428,7 @@ export function loadModel(doc: unknown): Model {
 }
 
 export function loadProfile(doc: unknown): Profile {
-  const p = checkHeader(doc, PROFILE_FORMAT, PROFILE_VERSION, 'profile');
+  const p = checkHeader(doc, PROFILE_FORMAT, [PROFILE_VERSION], 'profile');
   const problems: string[] = [];
   const keys: Record<string, number> = {};
   if (!isObj(p.keys)) problems.push('The profile needs "keys"');

@@ -32,6 +32,13 @@ static partial class Storage
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}$")]
     public static partial Regex IdPattern();
 
+    // Windows keeps these names for devices: "con.png" or "nul" opens the console or nothing, never a file.
+    [GeneratedRegex("^(con|prn|aux|nul|com[0-9]|lpt[0-9])$", RegexOptions.IgnoreCase)]
+    private static partial Regex DevicePattern();
+
+    /** True for "con", "NUL.png", "com1 .tar.gz"...: names Windows won't store as files. */
+    public static bool IsDeviceName(string name) => DevicePattern().IsMatch(name.Split('.')[0].Trim());
+
     public static void Init()
     {
         Seed();
@@ -51,19 +58,38 @@ static partial class Storage
     static string ReadName(string jsonFile, string fallback)
     {
         try { return NameOf(JsonNode.Parse(File.ReadAllText(jsonFile)), fallback); }
-        catch (Exception e) when (e is IOException or JsonException) { return fallback; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException || Config.IsBadJson(e)) { return fallback; } // one odd file must not hide the whole list
     }
 
     /** The "name" a model or profile shows, or the fallback when it has none. */
     public static string NameOf(JsonNode? json, string fallback) =>
         json?["name"] is JsonValue v && v.TryGetValue(out string? name) && !string.IsNullOrWhiteSpace(name) ? name : fallback;
 
+    static readonly Lock WriteLock = new();
+
     /** Write then swap, so a failed write never leaves a half-written file. */
     public static void WriteSafely(string file, byte[] bytes)
     {
         string tmp = file + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
-        if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+        lock (WriteLock) // two saves at once would share the temp file and fight over the swap
+        {
+            try
+            {
+                File.WriteAllBytes(tmp, bytes);
+                for (int tries = 1; ; tries++)
+                {
+                    try { if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file); return; }
+                    // 32/33: sharing or lock violation, i.e. OBS or the panel is reading the file right now: wait a moment
+                    catch (IOException e) when (tries < 5 && (e.HResult & 0xFFFF) is 32 or 33) { Thread.Sleep(100); }
+                }
+            }
+            catch
+            {
+                // a swap that failed halfway can leave the new bytes only in the temp file: keep them as the file
+                if (!File.Exists(file) && File.Exists(tmp)) File.Move(tmp, file); else File.Delete(tmp);
+                throw;
+            }
+        }
     }
 
     public static bool ModelExists(string? id) => id != null && IdPattern().IsMatch(id) && File.Exists(Path.Combine(ModelsDir, id, "model.json"));
@@ -73,7 +99,9 @@ static partial class Storage
     {
         if (model != null) ActiveModel = model;
         if (profile != null) ActiveProfile = profile;
-        WriteSafely(SettingsFile, JsonSerializer.SerializeToUtf8Bytes(new { model = ActiveModel, profile = ActiveProfile, theme = Theme }));
+        try { WriteSafely(SettingsFile, JsonSerializer.SerializeToUtf8Bytes(new { model = ActiveModel, profile = ActiveProfile, theme = Theme })); }
+        // it only remembers the choice for the next start: a read-only file or a full disk must not stop the app or a switch
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Program.Log("could not save settings: " + e.Message); }
     }
 
     public static void SetTheme(string theme)
@@ -100,8 +128,9 @@ static partial class Storage
 
     public static bool ToRecycleBin(string dir)
     {
-        // FO_DELETE with FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT: no dialogs, undoable
-        var op = new ShFileOp { Func = 3, From = dir + "\0\0", Flags = 0x40 | 0x10 | 0x400 | 0x4 };
+        // FO_DELETE with FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT: no dialogs, undoable.
+        // FOF_WANTNUKEWARNING: where there is no Recycle Bin (a network or USB drive), Windows asks before deleting for good.
+        var op = new ShFileOp { Func = 3, From = dir + "\0\0", Flags = 0x40 | 0x10 | 0x400 | 0x4 | 0x4000 };
         return SHFileOperation(ref op) == 0 && !op.Aborted && !Directory.Exists(dir);
     }
 
@@ -114,7 +143,7 @@ static partial class Storage
             ActiveProfile = s?["profile"]?.GetValue<string>() ?? "";
             Theme = s?["theme"]?.GetValue<string>() is "dark" or "light" ? s!["theme"]!.GetValue<string>() : "";
         }
-        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException || Config.IsBadJson(e)) { }
         // whatever was active may have been deleted: fall back to the first one there is
         if (!ModelExists(ActiveModel)) ActiveModel = Models().Select(m => m.Id).FirstOrDefault() ?? "";
         if (!ProfileExists(ActiveProfile)) ActiveProfile = Profiles().Select(p => p.Id).FirstOrDefault() ?? "default";
@@ -146,8 +175,20 @@ static partial class Storage
         string slug = Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
         if (slug.Length == 0) slug = "model";
         if (slug.Length > 50) slug = slug[..50].TrimEnd('-');
+        if (IsDeviceName(slug)) slug += "-model";
         string id = slug;
         for (int i = 2; Directory.Exists(Path.Combine(ModelsDir, id)); i++) id = $"{slug}-{i}";
         return id;
+    }
+
+    /** Moves a finished temp folder in as a new model; answers its id. Two with the same name at once: the later takes the next id. */
+    public static string AddModel(string tmp, string name)
+    {
+        for (int tries = 1; ; tries++)
+        {
+            string id = NewModelId(name);
+            try { Directory.Move(tmp, Path.Combine(ModelsDir, id)); return id; }
+            catch (IOException) when (tries < 5 && Directory.Exists(Path.Combine(ModelsDir, id))) { }
+        }
     }
 }

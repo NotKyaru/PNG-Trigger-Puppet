@@ -1,5 +1,5 @@
 /* The control panel's styles, in sections: theme · base and shared pieces · header · Advanced panel ·
-   Rig editor · basic screens (main screen, Edit model, Guide) · Advanced guide · small windows.
+   Rig editor · basic screens (main screen, Edit model, Guide) · Help · small windows.
    Where two rules style the same element with equal weight, the later one wins: keep that order. */
 
 /* ---------- Theme: light by default, dark from the header's moon button (remembered; until then like Windows) ---------- */
@@ -37,7 +37,7 @@ button.icon { padding: 3px 8px; }
 input[type=text], input[type=number], select { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 5px 8px; min-width: 0; }
 input[type=number] { width: 80px; }
 input[type=range] { width: 100%; accent-color: var(--ink); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .spacer { flex: 1; }
 .dim { color: var(--dim); }
@@ -46,7 +46,7 @@ input[type=range] { width: 100%; accent-color: var(--ink); }
 .pose-cell input, .check-inline input { accent-color: var(--ink); width: 16px; height: 16px; }
 .listening { border-color: var(--ink) !important; color: var(--ink) !important; animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: .5; } }
-.toast { position: fixed; right: 16px; bottom: 16px; background: var(--panel2); border: 1px solid var(--accent); padding: 8px 14px; border-radius: 6px; max-width: min(420px, calc(100% - 32px)); }
+.toast { position: fixed; z-index: 10; right: 16px; bottom: 16px; background: var(--panel2); border: 1px solid var(--accent); padding: 8px 14px; border-radius: 6px; max-width: min(420px, calc(100% - 32px)); }
 
 /* a floating card, a big green button, a pill switch made from a checkbox */
 .float { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
@@ -284,9 +284,9 @@ h2::before { content: ''; width: 3px; height: 12px; background: var(--accent); f
 .dock button { width: 64px; height: 64px; border-radius: 18px; border: 0; background: transparent; display: grid; place-items: center; align-content: center; gap: 2px; padding: 0; font-size: 11px; font-weight: 800; color: var(--dim); }
 .dock button:hover:not(:disabled) { background: var(--panel2); }
 .dock button.on { background: var(--accent); color: var(--on-accent); }
-.sheet { position: absolute; left: 104px; top: 16px; bottom: 16px; width: min(370px, calc(100% - 120px)); z-index: 3; overflow: auto; border-radius: 24px; padding: 20px; }
+.sheet { position: absolute; left: 104px; top: 16px; bottom: 16px; width: min(370px, calc(100% - 120px)); z-index: 4; overflow: auto; overflow-x: hidden; scrollbar-gutter: stable; border-radius: 24px; padding: 20px; }
 .sheet .close, .part-card .close { position: absolute; right: 12px; top: 12px; width: 32px; height: 32px; border-radius: 50%; padding: 0; border: 0; background: var(--panel2); }
-.tiles, .stack { display: grid; gap: 8px; }
+.tiles, .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* long names wrap instead of widening the menu */
 .tile, .big { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 16px; border: 2px solid var(--line); background: var(--panel); }
 .tile.on { border-color: var(--accent); background: var(--soft); }
 .tile b, .big { font-weight: 800; }
@@ -294,13 +294,14 @@ h2::before { content: ''; width: 3px; height: 12px; background: var(--accent); f
 .big { display: block; }
 .tile-icon { width: 44px; height: 44px; border-radius: 14px; background: var(--soft); color: var(--ink); display: grid; place-items: center; flex: none; }
 .tile-row { display: flex; gap: 6px; align-items: stretch; }
-.tile-row .tile { flex: 1; min-width: 0; }
+.tile-row .tile { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .more { width: 40px; flex: none; border-radius: 14px; font-size: 18px; font-weight: 900; padding: 0; }
 .more[aria-expanded="true"] { border-color: var(--accent); }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 4px; font-weight: 800; cursor: pointer; }
 .choice { display: flex; gap: 6px; flex-wrap: wrap; }
 .choice button { flex: 1; min-width: 70px; border-radius: 999px; border: 2px solid var(--line); background: var(--panel); padding: 8px 10px; font-weight: 800; }
 .choice button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.choice-label { margin: 12px 0 6px; font-size: 12px; font-weight: 800; color: var(--dim); }
 .keyrow { display: grid; grid-template-columns: 96px auto 1fr; align-items: center; gap: 10px; margin: 10px 0; }
 .keycap { min-width: 100px; min-height: 44px; border: 2px solid var(--line2); border-bottom-width: 5px; border-radius: 12px; background: var(--panel); font-weight: 800; }
 .keycap.missing { border-color: var(--warn); color: var(--warn); }
@@ -313,6 +314,7 @@ h2::before { content: ''; width: 3px; height: 12px; background: var(--accent); f
 .mic-setup { display: grid; gap: 8px; padding: 12px; border-radius: 16px; background: var(--soft); margin: 8px 0; }
 .wide-select { width: 100%; padding: 8px 10px; }
 .steps { padding-left: 20px; margin: 14px 0; display: grid; gap: 6px; }
+.obs-link { user-select: all; overflow-wrap: anywhere; text-align: center; }
 
 /* bottom and top pills, mic bubble, tips, problems, first start */
 .tryit, .pose-pill { position: absolute; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 8px; border-radius: 999px; max-width: calc(100% - 32px); }
@@ -341,7 +343,7 @@ h2::before { content: ''; width: 3px; height: 12px; background: var(--accent); f
 .part-rows { overflow: auto; display: grid; gap: 2px; align-content: start; }
 .part-row { display: flex; align-items: center; border-radius: 14px; }
 .part-row.on { background: var(--soft); box-shadow: inset 0 0 0 2px var(--accent); }
-.part-row.hidden .part-name { opacity: .45; }
+.part-row.hidden .part-name { opacity: .7; }
 .part-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; text-align: left; padding: 6px 8px; }
 .part-icon { width: 34px; height: 34px; border-radius: 10px; background: var(--panel2); display: grid; place-items: center; flex: none; }
 .part-icon svg { width: 20px; height: 20px; }
@@ -349,7 +351,7 @@ h2::before { content: ''; width: 3px; height: 12px; background: var(--accent); f
 .part-name b, .part-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .part-name small { color: var(--dim); font-size: 12px; }
 .eye { border: 0; background: transparent; color: var(--dim); padding: 6px; }
-.eye[aria-pressed="false"] { color: var(--line2); }
+.eye[aria-pressed="false"] { color: var(--dim); } /* the slash says hidden; pale would be unreadable */
 .part-card { position: absolute; right: 16px; top: 80px; bottom: 90px; width: 330px; z-index: 3; overflow: auto; border-radius: 24px; padding: 18px; }
 .part-card h3 { padding-right: 40px; overflow-wrap: anywhere; }
 .type-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -376,7 +378,7 @@ h2::before { content: ''; width: 3px; height: 12px; background: var(--accent); f
 .guide-screen .edit-canvas { right: 412px; } /* the model beside the card, not under it */
 .guide-screen .tryit { left: calc((100% - 412px) / 2); }
 
-/* ---------- Advanced guide ---------- */
+/* ---------- Help ---------- */
 .help { overflow: auto; min-height: 0; padding: 24px 16px 48px; }
 .help article { max-width: 760px; margin: 0 auto; font-size: 14px; line-height: 1.55; }
 .help h1 { font-size: 26px; font-weight: 900; margin: 0 0 8px; }
@@ -402,10 +404,11 @@ h2::before { content: ''; width: 3px; height: 12px; background: var(--accent); f
   .stage { height: 45vh; min-height: 260px; border-right: 0; border-bottom: 1px solid var(--line); }
   .panels { overflow: visible; padding: 10px; gap: 10px; }
   .simple { min-height: 80vh; }
-  .parts { display: none; }
-  .part-card { left: 16px; right: 16px; width: auto; }
+  .parts { bottom: auto; max-height: 40%; width: 200px; } /* compact: still lets you show, hide and pick parts */
+  .part-card { left: 16px; right: 16px; width: auto; top: 45%; } /* below the parts list, the model above it */
   .guide-card { left: 16px; width: auto; top: auto; max-height: 60%; }
   .guide-screen .edit-canvas { right: 0; }
+  .guide-screen .tryit { left: 50%; top: 16px; bottom: auto; } /* the card is at the bottom now */
 }
 @media (max-width: 560px) {
   .status-text { display: none; }

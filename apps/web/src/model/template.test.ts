@@ -30,8 +30,25 @@ describe('the artist template', () => {
     // pupils look around inside the eye whites, which clip them; brows lift by 3% of the head
     expect([get('pupils').parent, get('pupils').eyes, get('eyes-open').mask, get('pupils').look]).toEqual(['idle-eyes-open', 'open', true, { x: 26, y: 12 }]);
     expect(get('brows').brow).toBe(Math.round(0.03 * (sizes[head.id][0] + sizes[head.id][1]) / 2));
-    expect(warnings.some(w => w.includes('hidden'))).toBe(false);
+    expect(warnings).toEqual([]); // imported as it is, nothing to confirm
     expect(loadModel(JSON.parse(JSON.stringify(model)))).toEqual(model);
+  });
+
+  it('carries a flattened picture for file previews: the visible layers on white', () => {
+    const { imageData } = templatePsd(), at = (x: number, y: number) => [...imageData!.data.slice((y * 2000 + x) * 4, (y * 2000 + x) * 4 + 4)];
+    expect([imageData!.width, imageData!.height]).toEqual([2000, 2000]);
+    expect(at(5, 5)).toEqual([255, 255, 255, 255]); // paper
+    expect(at(1000, 950)).toEqual([0xf3, 0xd2, 0xbf, 255]); // the face's skin, between the blushes
+    expect(at(1000, 1060)).toEqual(at(1000, 950)); // the open mouth is hidden: not in the picture
+  });
+
+  it('copied into idle, reload and aim groups, each pose\'s pupils go into its own eyes', () => {
+    const t = templatePsd(), idle = t.children![0];
+    const copy = (name: string) => ({ ...idle, name, children: idle.children!.map(l => ({ ...l })) });
+    const psd = readPsd(writePsd({ ...t, children: [idle, copy('reload'), copy('aim')] }, { generateThumbnail: false }), { useRawData: true, skipCompositeImageData: true, skipThumbnail: true });
+    const { model } = planPsd(psd, 'x');
+    for (const pose of ['idle', 'reload', 'aim']) expect(model.sprites.find(s => s.id === `${pose}-pupils`)!.parent).toBe(`${pose}-eyes-open`);
+    expect(() => loadModel(JSON.parse(JSON.stringify(model)))).not.toThrow();
   });
 });
 

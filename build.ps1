@@ -14,3 +14,4 @@ dotnet publish "$PSScriptRoot\apps\host" -c Release -r win-x64 --self-contained 
   -o "$PSScriptRoot\apps\host\bin\publish"
 if ($LASTEXITCODE) { throw 'dotnet publish failed' }
 Copy-Item "$PSScriptRoot\apps\host\bin\publish\PNGTriggerPuppet.exe" "$PSScriptRoot\PNGTriggerPuppet.exe" -Force
+if ((Get-Item "$PSScriptRoot\PNGTriggerPuppet.exe").Length -lt 30MB) { throw 'PNGTriggerPuppet.exe is not the self-contained single file' }

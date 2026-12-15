@@ -47,7 +47,7 @@
   }
 
   // dragging keys in time
-  let drag: { x: number; width: number; keys: string; from: { id: string; t: number }[]; id: string; t: number; moved: boolean } | null = null;
+  let drag: { x: number; width: number; length: number; keys: string; from: { id: string; t: number }[]; id: string; t: number; moved: boolean } | null = null;
   function keyDown(e: PointerEvent, id: string, t: number) {
     if (!st) return;
     e.preventDefault();
@@ -57,15 +57,16 @@
     }
     if (!picked(id, t)) picks = [{ id, t }];
     const line = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
-    drag = { x: e.clientX, width: line.width || 1, keys: JSON.stringify(st.keys), from: picks.map(p => ({ ...p })), id, t, moved: false };
+    drag = { x: e.clientX, width: line.width || 1, length: length || 1, keys: JSON.stringify(st.keys), from: picks.map(p => ({ ...p })), id, t, moved: false };
   }
   function keyMove(e: PointerEvent) {
     if (!drag || !st) return;
+    if (!e.buttons) { drag = null; return; } // let go outside the window
     const dx = e.clientX - drag.x;
     if (!drag.moved && Math.abs(dx) < 4) return;
     drag.moved = true;
     playing = false;
-    const dt = Math.round((dx / drag.width) * (length || 1) / 10) * 10; // 10 ms steps
+    const dt = Math.round((dx / drag.width) * drag.length / 10) * 10; // 10 ms steps, at the length the drag began with: it grows as the last key moves out
     st.keys = JSON.parse(drag.keys); // from where they were, so the move never piles up
     picks = moveKeys(st, drag.from, dt);
     time = Math.max(0, drag.t + dt);
@@ -77,6 +78,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
+    if (app.binding) return; // the key is being bound, not meant for the timeline
     if (!st || e.ctrlKey || e.altKey || t.closest('input, select, textarea')) return;
     if (e.key === ',' || e.key === '<') { jumpOrStep(-1, e); }
     else if (e.key === '.' || e.key === '>') { jumpOrStep(1, e); }

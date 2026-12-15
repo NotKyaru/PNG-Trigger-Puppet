@@ -30,6 +30,7 @@ static class Program
         using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "PNGTriggerPuppet.Show");
         if (!firstInstance)
         {
+            if (args.Contains("--minimized")) return; // started with Windows twice (Run list and a Startup shortcut): stay in the tray
             AllowSetForegroundWindow(-1); // let the running copy bring its window to the front
             showSignal.Set();
             return;
@@ -48,15 +49,19 @@ static class Program
 
         string? webDir = args.SkipWhile(a => a != "--web").Skip(1).FirstOrDefault();
         try { Server.Start(Port, webDir); }
-        catch (SocketException)
+        catch (SocketException e)
         {
-            MessageBox.Show($"Port {Port} is already in use. Another copy of PNG-Trigger Puppet or another program is using it: quit it (tray icon → Quit) and try again.", "PNG-Trigger Puppet", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Log($"port {Port}: {e.SocketErrorCode} {e.Message}");
+            MessageBox.Show(e.SocketErrorCode == SocketError.AccessDenied
+                ? $"Windows has reserved port {Port} for something else, so PNG-Trigger Puppet can't use it. Restarting the PC often frees it."
+                : $"Port {Port} is in use by another copy of PNG-Trigger Puppet or another program. If it's PNG-Trigger Puppet, quit it (tray icon → Quit) and try again.",
+                "PNG-Trigger Puppet", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
         Log($"started, data in {DataDir}");
         devMode = webDir != null;
-        using (tray = new Tray())
+        using (tray = new Tray(canAutostart: dataArg == null && webDir == null))
         using (panel = new PanelForm(devMode))
         {
             if (!args.Contains("--minimized")) ShowPanel();
@@ -75,24 +80,42 @@ static class Program
     public static void ShowPanel()
     {
         if (panel is null || panel.Failed) { OpenUrl(PanelUrl); return; }
-        if (panel.IsDisposed) panel = new PanelForm(devMode); // closing normally only hides it; never crash if it's gone anyway
+        if (panel.IsDisposed || panel.Crashed) // closing normally only hides it; never crash if it's gone or its WebView2 died
+        {
+            panel.Dispose();
+            panel = new PanelForm(devMode);
+        }
         panel.Show();
         if (panel.WindowState == FormWindowState.Minimized) panel.WindowState = FormWindowState.Normal;
         panel.Activate();
     }
 
+    static bool quitting;
+
     public static async void Quit()
     {
+        if (quitting) return; // still asking about the last Quit
+        quitting = true;
         try
         {
-            if (panel != null && await panel.HasUnsavedChangesAsync())
+            string? ask = null;
+            if (panel is { Failed: true }) ask = "Quit PNG-Trigger Puppet? Unsaved edits in the browser tab will be lost."; // can't look into the browser
+            else if (panel != null)
             {
-                ShowPanel();
-                var answer = MessageBox.Show(panel, "You have unsaved changes in the control panel. Quit anyway?", "PNG-Trigger Puppet", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (answer != DialogResult.Yes) return;
+                var check = panel.HasUnsavedChangesAsync();
+                // a busy page, or one showing a dialog, doesn't answer: ask anyway rather than ignore Quit
+                if (await Task.WhenAny(check, Task.Delay(2000)) != check) ask = "PNG-Trigger Puppet may have unsaved changes. Quit anyway?";
+                else if (await check) ask = "You have unsaved changes in the control panel. Quit anyway?";
+            }
+            if (ask != null)
+            {
+                IWin32Window? owner = null;
+                if (panel is { Failed: false }) { ShowPanel(); owner = panel; }
+                if (MessageBox.Show(owner, ask, "PNG-Trigger Puppet", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             }
         }
         catch (Exception e) { Log("could not ask the panel about unsaved changes: " + e.Message); } // a crashed panel must not block Quit
+        finally { quitting = false; }
         Application.Exit();
     }
 
@@ -100,15 +123,20 @@ static class Program
 
     public static void OpenUrl(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
+    static readonly Lock LogLock = new();
+
     public static void Log(string message)
     {
         string file = Path.Combine(DataDir, "host.log");
-        try
+        lock (LogLock) // threads logging at once would collide on the file and lose lines
         {
-            if (new FileInfo(file) is { Exists: true, Length: > 1_000_000 }) File.Move(file, Path.Combine(DataDir, "host.old.log"), true); // keep the last ~2 MB
-            File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
+            try
+            {
+                if (new FileInfo(file) is { Exists: true, Length: > 1_000_000 }) File.Move(file, Path.Combine(DataDir, "host.old.log"), true); // keep the last ~2 MB
+                File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // logging must never take the app down
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // logging must never take the app down
     }
 
     static void Fail(Exception e)

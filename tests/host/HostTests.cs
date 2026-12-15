@@ -14,7 +14,30 @@ public class ValidationTests
     [InlineData("a/b.png", false)]
     [InlineData(".hidden.png", false)]
     [InlineData("", false)]
+    [InlineData("con.png", false)]
+    [InlineData("NUL.png", false)]
+    [InlineData("prn.png", false)]
+    [InlineData("com1.png", false)]
+    [InlineData("lpt9.tar.png", false)]
+    [InlineData("aux .png", false)]
+    [InlineData("a.png.", false)]
+    [InlineData("a.png ", false)]
+    [InlineData("console.png", true)]
+    [InlineData("icon.png", true)]
+    [InlineData("con-2.png", true)]
+    [InlineData("com10.png", true)]
     public void IsPlainName_allows_only_plain_file_names(string name, bool ok) => Assert.Equal(ok, Server.IsPlainName(name));
+
+    [Fact]
+    public void A_copy_name_keeps_the_start_and_fits_80_characters()
+    {
+        Assert.Equal("Meddy copy", Server.CopyName("Meddy"));
+        string longName = "Start" + new string('x', 95);
+        Assert.Equal(longName[..75] + " copy", Server.CopyName(longName));
+        // an emoji cut in half would be a broken character: drop it whole
+        string emoji = new string('a', 74) + "\U0001F600" + "zz";
+        Assert.Equal(new string('a', 74) + " copy", Server.CopyName(emoji));
+    }
 
     [Theory]
     [InlineData("a.PNG", true)]
@@ -33,6 +56,39 @@ public class ValidationTests
         Assert.False(Server.IsLocal("http://localhost.evil.com:0", "http://"));
         Assert.False(Server.IsLocal(null, "http://"));
     }
+
+    [Theory]
+    [InlineData("Microphone (USB Audio)", "Microphone (USB Audio)", true)]
+    [InlineData("Microphone (2- USB Audio Device", "Microphone (3- USB Audio Device", true)] // replugged: renumbered
+    [InlineData("Microphone (9- USB Audio Device", "Microphone (10- USB Audio Devic", true)] // renumbered, so cut one letter sooner
+    [InlineData("Microphone (Realtek High Definition Audio)", "Microphone (Realtek High Defini", true)] // Windows cuts at 31
+    [InlineData("Microphone (Realtek Audio)", "Microphone (USB Audio)", false)]
+    [InlineData("Microphone", "Microphone (USB Audio)", false)] // not cut: a mere start is another mic
+    [InlineData("Line In (2- Focusrite)", "Microphone (2- Focusrite)", false)]
+    public void A_chosen_mic_is_found_again_after_windows_cuts_or_renumbers_its_name(string saved, string listed, bool same)
+    {
+        Assert.Equal(same, Mic.SameDevice(saved, listed));
+        Assert.Equal(same, Mic.SameDevice(listed, saved));
+    }
+
+    [Theory]
+    [InlineData(16, 0x2A, 0, 160)] // left Shift
+    [InlineData(16, 0x36, 0, 161)] // right Shift
+    [InlineData(17, 0x1D, 0, 162)] // left Ctrl
+    [InlineData(17, 0x1D, 2, 163)] // right Ctrl: E0 flag
+    [InlineData(18, 0x38, 0, 164)] // left Alt
+    [InlineData(18, 0x38, 2, 165)] // right Alt
+    [InlineData(65, 0x1E, 0, 0)]   // A: no sides
+    public void Shift_Ctrl_and_Alt_also_report_their_side(int vk, int makeCode, int flags, int sided) =>
+        Assert.Equal(sided, Input.Sided(vk, makeCode, flags));
+
+    [Theory]
+    [InlineData(CloseReason.ApplicationExitCall, true)] // tray Quit
+    [InlineData(CloseReason.WindowsShutDown, true)]     // shutdown or logoff
+    [InlineData(CloseReason.TaskManagerClosing, false)] // WM_CLOSE from Stream Deck, AutoHotkey, CloseMainWindow
+    [InlineData(CloseReason.UserClosing, false)]        // the X button: to the tray
+    public void Only_quit_and_windows_shutting_down_end_the_app(CloseReason reason, bool quits) =>
+        Assert.Equal(quits, PanelForm.QuitsOn(reason));
 
     [Fact]
     public void One_key_drives_every_action_bound_to_it()
@@ -71,6 +127,81 @@ public class StorageTests : IDisposable
         Assert.Equal("model", Storage.NewModelId("!!!"));
         Directory.CreateDirectory(Path.Combine(Storage.ModelsDir, "meddy"));
         Assert.Equal("meddy-2", Storage.NewModelId("Meddy"));
+    }
+
+    [Theory]
+    [InlineData("Con", "con-model")]
+    [InlineData("NUL!", "nul-model")]
+    [InlineData("Aux", "aux-model")]
+    [InlineData("Prn", "prn-model")]
+    [InlineData("COM1", "com1-model")]
+    [InlineData("lpt9", "lpt9-model")]
+    [InlineData("Console", "console")]
+    public void Model_ids_are_never_windows_device_names(string name, string id) => Assert.Equal(id, Storage.NewModelId(name));
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"text\"")]
+    [InlineData("{ broken")]
+    public void One_odd_json_file_falls_back_to_its_id_instead_of_breaking_the_lists(string json)
+    {
+        Directory.CreateDirectory(Path.Combine(Storage.ModelsDir, "odd"));
+        File.WriteAllText(Path.Combine(Storage.ModelsDir, "odd", "model.json"), json);
+        File.WriteAllText(Path.Combine(Storage.ProfilesDir, "stray.json"), json);
+        Assert.Equal(("odd", "odd"), Storage.Models().Single());
+        Assert.Contains(("stray", "stray"), Storage.Profiles());
+        Storage.Init(); // startup reads them too
+    }
+
+    [Fact]
+    public void Startup_survives_a_settings_file_it_cannot_write()
+    {
+        string settings = Path.Combine(dir, "settings.json");
+        File.SetAttributes(settings, FileAttributes.ReadOnly);
+        try { Storage.Init(); }
+        finally { File.SetAttributes(settings, FileAttributes.Normal); }
+    }
+
+    [Fact]
+    public void Every_save_gives_the_file_a_new_revision()
+    {
+        string file = Path.Combine(dir, "model.json");
+        Storage.WriteSafely(file, [1]);
+        string first = Server.Rev(file);
+        Thread.Sleep(20); // the file clock ticks in milliseconds
+        Storage.WriteSafely(file, [2]); // a swap, not an overwrite: the revision must still move
+        Assert.NotEqual(first, Server.Rev(file));
+    }
+
+    [Fact]
+    public void A_safe_write_waits_for_a_short_read_to_finish()
+    {
+        string file = Path.Combine(dir, "a.png");
+        File.WriteAllBytes(file, [1]);
+        var reader = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read); // like OBS fetching it
+        using var release = new System.Threading.Timer(_ => reader.Dispose(), null, 150, Timeout.Infinite);
+        Storage.WriteSafely(file, [2]);
+        Assert.Equal([2], File.ReadAllBytes(file));
+    }
+
+    [Fact]
+    public void A_safe_write_that_stays_blocked_fails_and_leaves_no_temp_file()
+    {
+        string file = Path.Combine(dir, "a.png");
+        File.WriteAllBytes(file, [1]);
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<IOException>(() => Storage.WriteSafely(file, [2]));
+        Assert.Equal([1], File.ReadAllBytes(file));
+        Assert.False(File.Exists(file + ".tmp"));
+    }
+
+    [Fact]
+    public void Two_safe_writes_of_one_file_at_once_both_succeed()
+    {
+        string file = Path.Combine(dir, "model.json");
+        Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => Storage.WriteSafely(file, Encoding.UTF8.GetBytes("v" + i)));
+        Assert.StartsWith("v", File.ReadAllText(file));
+        Assert.False(File.Exists(file + ".tmp"));
     }
 
     [Fact]

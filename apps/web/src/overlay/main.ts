@@ -22,8 +22,12 @@ let forced: string | null = null;
 let input: Input = { x: 0, y: 0, held: [], n: {} };
 let fake: Input | null = null; // the panel's Try it buttons, on top of the live input (preview only)
 let seenVersion: number | undefined;
-let imageVersion = 0; // bumped when the panel re-uploads an image under the same name
+let imageVersion = 0; // bumped when the panel re-uploads an image under the same name, and on each save (OBS)
 let postedState: string | null | undefined;
+let panelSent = false; // the panel sent its edits (preview): they win over the saved model, even mid-load
+let loads = 0; // the latest load from the app: an older one that answers late must not replace it
+let retry: ReturnType<typeof setTimeout> | undefined;
+let missing = 0; // loads in a row that found no model while one is on screen
 
 function say(text: string) {
   msg.hidden = !text;
@@ -34,24 +38,47 @@ function describe(e: unknown) {
   return e instanceof FormatError ? 'This model has problems:\n• ' + e.problems.join('\n• ') : 'Could not load the model: ' + (e as Error).message;
 }
 
-async function apply(m: Model, p: Profile) {
-  if (engine) engine.setModel(m, p);
+let applies = 0; // the latest model to show: an older one whose images load late must not replace it
+let shownId: string | null | undefined; // the saved model on screen (X-Model): another model starts a fresh engine
+
+async function apply(m: Model, p: Profile, id?: string | null) {
+  const mine = ++applies;
+  const art = await rig!.setModel(m, imageVersion);
+  if (mine !== applies) return;
+  // the new art first, then its places: never the old drawings moved to the new model's places
+  if (engine && id === shownId) engine.setModel(m, p); // the same model saved: springs, costume and hotkey parts stay
   else engine = new Engine(m, p);
-  const e = engine;
-  e.setArt(await rig!.setModel(m, imageVersion));
+  shownId = id;
+  engine.setArt(art);
   model = m;
+  // like other problems: in the panel's preview and with ?debug, never on stream
+  say(art.missing?.length && (preview || debug) ? 'Missing drawing, left out: ' + art.missing.join(', ') : '');
 }
 
 async function loadFromServer() {
+  const mine = ++loads;
+  clearTimeout(retry);
   try {
-    const get = (url: string) => fetch(url, { cache: 'no-store' }).then(r => (r.ok ? r.json() : Promise.reject(Object.assign(new Error(`${url}: ${r.status}`), { status: r.status }))));
-    const [m, p] = await Promise.all([get('/model/model.json'), get('/profile.json')]);
-    if (preview && model) return; // the panel already sent its (possibly unsaved) version
-    await apply(loadModel(m), loadProfile(p));
-    say('');
+    const get = (url: string) => fetch(url, { cache: 'no-store' }).then(r => (r.ok ? r : Promise.reject(Object.assign(new Error(`${url}: ${r.status}`), { status: r.status }))));
+    const [mr, pr] = await Promise.all([get('/model/model.json'), get('/profile.json')]);
+    const [m, p] = await Promise.all([mr.json(), pr.json()]);
+    if ((preview && panelSent) || mine !== loads) return; // the panel sent its (possibly unsaved) version; or a newer load
+    missing = 0;
+    await apply(loadModel(m), loadProfile(p), mr.headers.get('X-Model'));
   } catch (e) {
-    // 404: no model yet (a fresh install). OBS then shows nothing rather than an error on stream.
-    say((e as { status?: number }).status === 404 ? '' : describe(e));
+    // 404: no model yet (a fresh install): nothing to say. Problems show in the panel's preview and with ?debug; on
+    // stream never, there the last good model keeps drawing (or nothing does)
+    const none = (e as { status?: number }).status === 404;
+    if (none && model && mine === loads) {
+      // the model was deleted (the last one): clear the stream. Looked at twice: a save swaps the file in for a moment
+      if (++missing > 1) location.reload();
+      else retry = setTimeout(loadFromServer, 1000);
+      return;
+    }
+    if (!none) console.warn(describe(e));
+    say(none || !(preview || debug) ? '' : describe(e));
+    // the app restarting tries again, so OBS mends itself without a save; a broken model waits for the next save
+    if (!none && !(e instanceof FormatError || e instanceof SyntaxError) && mine === loads) retry = setTimeout(loadFromServer, 3000);
   }
 }
 
@@ -63,8 +90,9 @@ addEventListener('message', async e => {
   if (e.data.model && e.data.profile) {
     if (typeof e.data.imageVersion === 'number') imageVersion = e.data.imageVersion;
     try {
-      await apply(loadModel(e.data.model), loadProfile(e.data.profile));
-      say('');
+      const m = loadModel(e.data.model), p = loadProfile(e.data.profile);
+      panelSent = true; // now, not once its images load: the saved model may arrive meanwhile
+      await apply(m, p);
     } catch (err) {
       say(describe(err)); // keep showing the last good version
     }
@@ -90,7 +118,7 @@ function frame(now: number) {
   if (!engine || !model || !rig) return;
   if (now - lastFrame < FRAME_MS - 1) return; // -1 ms: on a 60 Hz screen every frame still draws
   lastFrame = Math.max(lastFrame + FRAME_MS, now - FRAME_MS);
-  const f = engine.update(now, fake ? withFake(input, fake) : input, forced, rig.view);
+  const f = engine.update(now, fake ? withFake(input, fake) : input, forced, rig.stream);
   rig.update(f);
   if (preview && f.state !== postedState) {
     parent.postMessage({ state: f.state, pose: f.pose }, location.origin);
@@ -110,11 +138,16 @@ try {
 }
 if (rig) {
   const events = new EventSource('/events');
-  events.onopen = () => engine?.resetInput();
+  let reopened = false;
+  events.onopen = () => (reopened = true);
   events.onmessage = e => {
     input = JSON.parse(e.data);
+    // a (re)started app counts from zero: its first input is the baseline, not a jump from the old stream's last
+    if (reopened) { engine?.resetInput(); reopened = false; }
     const version = (input as Input & { v?: number }).v;
-    if (!preview && seenVersion !== undefined && version !== seenVersion) location.reload(); // saved or switched model
+    // saved or switched model: load it in place (new image URLs, in case a file changed under its name). The old one
+    // keeps drawing until the new one is built; a save of the same model keeps its costume and hotkey parts.
+    if (!preview && seenVersion !== undefined && version !== seenVersion) { imageVersion++; loadFromServer(); }
     seenVersion = version;
   };
   loadFromServer();

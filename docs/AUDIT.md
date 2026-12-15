@@ -1,5 +1,7 @@
 # STEP 0 audit: PNG-Trigger Puppet (2026-12-04)
 
+Historical: the state of 1.0.0. What is still open is in TECH_DEBT.md.
+
 Baseline: `main` at 6c6bd28 (1.0.0). Two read-only passes: a performance measurement of a test copy, and a code,
 version and security audit (`/ponytail-audit`, `npm audit`, `dotnet list package`). Nothing was changed.
 

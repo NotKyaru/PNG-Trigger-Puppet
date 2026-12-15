@@ -61,6 +61,19 @@ static class Input
         if (keyMap.TryGetValue(vk, out var actions)) foreach (var action in actions) Presses[action] = Presses.GetValueOrDefault(action) + 1;
     }
 
+    /**
+     * Raw input names only "Shift", "Ctrl" or "Alt" (16, 17, 18); this is the side too (160..165), from the scan code
+     * (0x36 = right Shift) or the E0 flag (right Ctrl/Alt). 0 for other keys. Both codes are held, so a "Shift"
+     * binding fires on either side and a "Left Shift" one only on the left.
+     */
+    internal static int Sided(int vk, int makeCode, int flags) => vk switch
+    {
+        16 => makeCode == 0x36 ? 161 : 160,
+        17 => (flags & RI_KEY_E0) != 0 ? 163 : 162,
+        18 => (flags & RI_KEY_E0) != 0 ? 165 : 164,
+        _ => 0,
+    };
+
     static void OnRawInput(nint lParam)
     {
         int hdr = 8 + 2 * IntPtr.Size; // RAWINPUTHEADER
@@ -75,11 +88,12 @@ static class Input
             lock (Gate)
             {
                 stamp++;
-                if (type == 1) // RAWKEYBOARD: Flags @2, VKey @6
+                if (type == 1) // RAWKEYBOARD: MakeCode @0, Flags @2, VKey @6
                 {
-                    int vk = (ushort)Marshal.ReadInt16(d, 6);
-                    bool up = (Marshal.ReadInt16(d, 2) & 1) != 0; // RI_KEY_BREAK
-                    if (vk is > 0 and < 255) Set(vk, !up);
+                    int vk = (ushort)Marshal.ReadInt16(d, 6), flags = (ushort)Marshal.ReadInt16(d, 2);
+                    bool up = (flags & 1) != 0; // RI_KEY_BREAK
+                    if (vk is > 0 and < 255) Set(vk, !up); // first, so a rebind still gets "Shift" (works on both sides)
+                    if (Sided(vk, (ushort)Marshal.ReadInt16(d, 0), flags) is > 0 and var side) Set(side, !up);
                 }
                 else if (type == 0) // RAWMOUSE: usFlags @0, usButtonFlags @4, lLastX @12, lLastY @16
                 {
@@ -127,6 +141,7 @@ static class Input
 
     const int WM_INPUT = 0x00FF;
     const uint RID_INPUT = 0x10000003, RIDEV_INPUTSINK = 0x100;
+    const int RI_KEY_E0 = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     struct RAWINPUTDEVICE { public ushort usUsagePage; public ushort usUsage; public uint dwFlags; public nint hwndTarget; }

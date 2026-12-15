@@ -14,7 +14,7 @@ export const app = $state({
   library: { active: { model: '', profile: '' }, models: [], profiles: [] } as api.Library,
   /** Pose the preview is held on ('' = follow live input). */
   force: '',
-  /** The main screen, the model editor (Rig or Edit model), the Guide, or the Advanced guide (help): same window, same edits. */
+  /** The main screen, the model editor (Rig or Edit model), the Guide, or Help: same window, same edits. */
   view: 'panel' as 'panel' | 'rig' | 'guide' | 'help',
   /** Every tool (the old panel and Rig editor) instead of the simple screens. Remembered on this PC. */
   advanced: localStorage.getItem('puppet.advanced') === '1',
@@ -36,6 +36,8 @@ export const app = $state({
   input: { x: 0, y: 0, held: [], n: {} } as Input,
   /** Bumped after image uploads so previews and thumbnails reload files with the same name. */
   imageVersion: 0,
+  /** An import is running (modelFiles): its buttons are off, so a second one can't start. */
+  importing: false,
   toast: '',
 });
 
@@ -69,8 +71,10 @@ export const redo = () => restore(history.redo());
 export async function listenKey(what: string): Promise<number | null> {
   if (app.binding) return null;
   app.binding = what;
+  (document.activeElement as HTMLElement | null)?.blur(); // else Space or Enter, released, clicks the key button again
   try {
     const { vk } = await api.bind();
+    if (!vk) toast("That key didn't reach the app. Try another key (one key, no combos).");
     return vk && vk !== 27 ? vk : null; // 27 = Esc cancels
   } catch {
     toast('Lost connection to PNG-Trigger Puppet');
@@ -92,6 +96,7 @@ export function setTheme(theme: 'light' | 'dark') {
 export function setAdvanced(on: boolean) {
   app.advanced = on;
   localStorage.setItem('puppet.advanced', on ? '1' : '0');
+  if (!on) { app.force = ''; app.hidden = []; app.locked = []; } // Advanced-only holds: the simple screens can't undo them
 }
 
 export const isDirty = () =>
@@ -113,7 +118,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(text: string) {
   app.toast = text;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (app.toast = ''), 2800);
+  toastTimer = setTimeout(() => (app.toast = ''), Math.max(2800, text.length * 70)); // long errors stay long enough to read
 }
 
 /** (Re)loads the library and the active model + profile from the host. */
@@ -144,9 +149,23 @@ export async function reload() {
   }
 }
 
+/** Re-reads the models list (models added or removed outside the app, a mic plugged in). The model on screen and its edits stay. */
+export async function refreshLibrary() {
+  const before = app.library;
+  try {
+    const lib = await api.getLibrary();
+    if (app.library !== before) return; // a switch or import changed it meanwhile: this answer is older
+    if (!app.model && lib.models.length) return reload(); // nothing on screen to lose: open the model
+    app.library = lib;
+  } catch { /* not connected: the header says so */ }
+}
+
+let saving = false; // a second Ctrl+S mid-save would write the same files twice at once
 export async function save() {
+  if (saving) return;
   const found = problems();
   if (found.length) return toast('Fix the problems listed at the top first.');
+  saving = true;
   try {
     const model = JSON.stringify(app.model), profile = JSON.stringify(app.profile);
     if (profile !== app.saved.profile) await api.put('/profile.json', JSON.stringify(app.profile, null, 2) + '\n');
@@ -156,7 +175,12 @@ export async function save() {
     app.library = lib;
     toast('Saved. OBS updates by itself.');
   } catch (e) {
-    toast('Save failed: ' + (e as Error).message);
+    const err = e as Error & { status?: number };
+    // another window switched or saved first: the way out is loading what's there now (F5 is off in the app)
+    if (err.status === 409 && confirm(err.message + '\n\nReload now? Unsaved changes in this window are lost.')) reload();
+    else toast('Save failed: ' + err.message);
+  } finally {
+    saving = false;
   }
 }
 
@@ -167,9 +191,11 @@ export async function renameModel(id: string, name: string) {
     if (id === app.library.active.model && app.model) {
       // the active model's name changed on disk too: keep unsaved edits, and keep "saved" in step
       app.model.name = name;
-      const saved = JSON.parse(app.saved.model);
-      saved.name = name;
-      app.saved.model = JSON.stringify(saved);
+      if (app.saved.model) { // empty after a failed Update art save: still unsaved, nothing to keep in step
+        const saved = JSON.parse(app.saved.model);
+        saved.name = name;
+        app.saved.model = JSON.stringify(saved);
+      }
     }
   } catch (e) {
     toast('Could not rename: ' + (e as Error).message);
@@ -225,7 +251,8 @@ export const IMAGE_TYPES = '.png,.jpg,.jpeg,.webp,.gif';
 
 /** The link OBS shows the model from (a Browser source). */
 export const OBS_URL = location.origin + '/';
-export const copyObsLink = (message: string) => navigator.clipboard.writeText(OBS_URL).then(() => toast(message));
+export const copyObsLink = (message: string) =>
+  navigator.clipboard.writeText(OBS_URL).then(() => toast(message), () => toast('Copy this link into OBS: ' + OBS_URL));
 
 /** Lets the user pick an image file and uploads it into the model folder. */
 export function pickImage(): Promise<string | null> {
@@ -291,6 +318,7 @@ export function updateArt() {
       for (const f of files) await api.put('/model/' + encodeURIComponent(f.name), new Blob([f.data as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
       app.model = merge.model;
       app.imageVersion++;
+      app.saved.model = ''; // save model.json even if the layout is unchanged: only that makes OBS load the new images
       await save();
     } catch (e) {
       toast('Update failed: ' + (e as Error).message);

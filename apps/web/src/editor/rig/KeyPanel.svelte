@@ -1,9 +1,10 @@
 <script lang="ts">
   // Animate mode, on the right: which animation, its length, and the selected part's key at the playhead.
-  import { app } from '../store.svelte';
+  import { app, toast } from '../store.svelte';
   import { clipLength, drawingAt, sampleKeys } from '../../engine/engine';
   import type { Ease, Key } from '../../model/format';
   import { removeKey, setKey } from './tree';
+  import { fieldNumber, removeState } from '../rules';
 
   let { clip = $bindable(), time = $bindable(), pose = $bindable() }: { clip: string; time: number; pose: string } = $props();
 
@@ -38,17 +39,18 @@
   }
   function removeExtra() {
     if (!st?.every || !confirm(`Delete the idle extra "${st.id}" and its keys?`)) return;
-    model.states.splice(model.states.indexOf(st), 1);
-    pick(model.states.find(s => s.keys)?.id ?? model.states[0].id);
+    const refused = removeState(model, st.id);
+    if (refused) return toast(refused);
+    pick(model.states.find(s => s.keys)?.id ?? model.states[0]?.id ?? '');
   }
   function edit(patch: Partial<Key>) {
     if (st && app.sprite && now) setKey(st, app.sprite, time, patch, now);
   }
-  const fields: { label: string; get: (k: Key) => number; set: (v: number) => Partial<Key>; step: number }[] = [
+  const fields: { label: string; get: (k: Key) => number; set: (v: number) => Partial<Key>; step: number; min?: number; max?: number }[] = [
     { label: 'X', get: k => k.x, set: v => ({ x: v }), step: 1 },
     { label: 'Y', get: k => k.y, set: v => ({ y: v }), step: 1 },
     { label: 'Rotation', get: k => k.rot, set: v => ({ rot: v }), step: 0.5 },
-    { label: 'Opacity', get: k => k.a, set: v => ({ a: Math.max(0, Math.min(1, v)) }), step: 0.05 },
+    { label: 'Opacity', get: k => k.a, set: v => ({ a: v }), step: 0.05, min: 0, max: 1 },
   ];
   const round = (v: number, step: number) => Math.round(Math.round(v / step) * step * 1000) / 1000;
 </script>
@@ -67,12 +69,12 @@
   {#if st}
     <div class="field">
       <label for="clip-length">Length</label>
-      <div class="pair"><input id="clip-length" type="number" min="0" step="50" bind:value={st.durationMs} title="Press states also stay on this long" /><span class="dim">ms</span></div>
+      <div class="pair"><input id="clip-length" type="number" min="0" step="50" value={st.durationMs} onchange={e => (st.durationMs = fieldNumber(e.currentTarget, st.durationMs, 0))} title="Press states also stay on this long" /><span class="dim">ms</span></div>
     </div>
     {#if st.every}
       <div class="field">
         <label for="clip-every">Plays every</label>
-        <div class="pair"><input id="clip-every" type="number" min="1" max="3600" step="1" bind:value={st.every} title="On average; the real wait varies so it doesn't look mechanical" /><span class="dim">s, about</span></div>
+        <div class="pair"><input id="clip-every" type="number" min="1" max="3600" step="1" value={st.every} onchange={e => (st.every = fieldNumber(e.currentTarget, st.every ?? 10, 1, 3600))} title="On average; the real wait varies so it doesn't look mechanical" /><span class="dim">s, about</span></div>
       </div>
       <p class="hint">Plays by itself while idle (never during reload, aim or fire), then goes back to idle. Key the parts below.</p>
     {/if}
@@ -81,7 +83,7 @@
       {#each fields as f (f.label)}
         <div class="field">
           <label for="key-{f.label}">{f.label}</label>
-          <input id="key-{f.label}" type="number" step={f.step} value={round(f.get(now), f.step)} onchange={e => edit(f.set(Number(e.currentTarget.value)))} />
+          <input id="key-{f.label}" type="number" step={f.step} value={round(f.get(now), f.step)} onchange={e => { const was = round(f.get(now!), f.step), v = fieldNumber(e.currentTarget, was, f.min, f.max); if (v !== was) edit(f.set(v)); }} />
         </div>
       {/each}
       {#if sprite && sprite.images.length > 1}

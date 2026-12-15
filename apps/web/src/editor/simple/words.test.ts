@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { meddy } from '../../test/meddy';
 import { addCostume, loadModel } from '../../model/format';
-import { applyPreset } from '../rig/presets';
-import { actionName, calibrate, leanAmount, leanOf, partType, pickOf, LEAN, setPartType, setShowWhen, showWhen, toFront, tryActions } from './words';
+import { applyPreset, detectPreset, PRESETS, type PresetName } from '../rig/presets';
+import { actionName, calibrate, HOP, leanAmount, leanOf, partName, partType, pickOf, plainProblem, LEAN, setPartType, setShowWhen, showWhen, strengths, toFront, tryActions, twinsOf } from './words';
+import type { Model } from '../../model/format';
 
 describe('part types (the Guide)', () => {
   it('sets a part to each type and reads it back, keeping the file valid', () => {
@@ -88,6 +89,40 @@ describe('simple screen words', () => {
     expect(pickOf(LEAN, leanAmount({ x: 40, y: 25, rot: 3 }))).toBe('normal');
     expect(pickOf(LEAN, leanAmount(leanOf(LEAN.lot)))).toBe('lot');
     expect(pickOf(LEAN, leanAmount({ x: 40, y: 10, rot: 3 }))).toBe('');
+  });
+
+  it('lights the strength just picked, even where Strong is capped (hair, tail)', () => {
+    for (const name of Object.keys(PRESETS) as PresetName[]) {
+      if (name === 'none') continue;
+      const choices = strengths(name);
+      for (const v of ['gentle', 'normal', 'strong'] as const) {
+        const s = demo().sprites[0];
+        applyPreset(s, name, choices[v]);
+        expect(pickOf(choices, detectPreset(s)!.amount, 0.03), `${name} ${v}`).toBe(v);
+      }
+    }
+  });
+
+  it("picks imported models' hop, and says parts, not sprites", () => {
+    expect(pickOf(HOP, 30)).toBe('lot');
+    expect(plainProblem('sprite 2: another sprite already has this id; sprites map')).toBe('part 2: another part already has this id; parts map');
+  });
+});
+
+describe('part names (multi-pose PSDs, numbered pictures)', () => {
+  const model = (ids: string[], poses = ['idle', 'reload', 'aim', 'aim-2']) => ({ poses, sprites: ids.map(id => ({ id })) }) as unknown as Model;
+
+  it('shows a part without its pose or number in front', () => {
+    const m = model([]);
+    expect(['idle-head', '07-hair', '06-mouth_closed', 'aim-ponytail', 'aim-2-back-hair', 'idle', 'Body'].map(id => partName(m, id)))
+      .toEqual(['Head', 'Hair', 'Mouth closed', 'Ponytail', 'Back hair', 'Idle', 'Body']);
+  });
+
+  it('finds the same part in the other poses only', () => {
+    const m = model(['idle-ponytail', 'reload-ponytail', 'aim-ponytail', 'idle-ponytail-2', 'aim-2-ponytail', 'ponytail', 'idle-hair']);
+    expect(twinsOf(m, 'idle-ponytail').map(s => s.id)).toEqual(['reload-ponytail', 'aim-ponytail', 'aim-2-ponytail']);
+    expect(twinsOf(m, 'idle-hair')).toEqual([]);
+    expect(twinsOf(m, 'ponytail')).toEqual([]);
   });
 });
 

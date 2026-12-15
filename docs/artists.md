@@ -28,6 +28,8 @@ Layers, from the bottom of the layers panel to the top, inside a group named `id
 | `brows` | eyebrows: they lift with the voice | face |
 | `bangs` | the hair in front | in front: slides the most |
 
+Name the eye layers `eyes open` and `eyes closed` exactly as written, so the blink and the pupils work.
+
 A layer named `head` (or `face`) becomes the head that turns. Layers drawn over it come onto it by themselves;
 names like `bangs`, `back hair`, `ears`, `eyes` and `mouth` tell the app where on the head each one is. Any other
 name works too: a layer in front of the head counts as part of the face, one behind it as back hair. The streamer
@@ -39,15 +41,21 @@ can change any of it in **Edit model** → **Where on the head is it?**
   Paint the forehead fully under the bangs, and skin under the eyes and mouth. Draw the back hair a bit wider than
   you would see it.
 - **Keep the face off the head layer.** Eyes, mouth, brows and blush each on their own layer; they are what moves.
-- **Draw whole eyeballs.** Pupils slide inside the eye whites, so draw the whole pupil and iris, not only the part
-  the lids leave visible; the whites clip them.
+- **Draw whole eyeballs.** Pupils slide inside the eye whites, and the whites clip them. Draw the whole pupil and
+  iris, not only the part the lids leave visible, and paint the whites a little past the lids, so the whole pupil
+  and iris sits inside the whites' outline.
 - **Split more for more life.** Side locks of hair, a hat, earrings: each one can move on its own (hair swings
   and bends along its length, the hat sits in front, and so on). Long, separate locks bend best.
 - **Hidden layers are the alternates.** Closed eyes and an open mouth stay hidden in the file; the app shows them
   for the blink and while talking.
-- **Merge effects first.** Layer effects (shadow, stroke, glow), clipping masks, layer masks and blend modes other
-  than Normal are not drawn: merge them into the layer before sending the file.
+- **Merge effects first.** Layer effects (shadow, stroke, glow) and blend modes other than Normal are not drawn:
+  merge them into the layer before sending the file. Clipping masks and layer masks are fine as they are: they are
+  drawn into the layer they clip.
+- **Name hair as hair.** Layers or folders named like `hair`, `bangs`, `ponytail`, `braid` or `ahoge` swing like
+  hair right away.
+- **Give each layer its own name.** Folders are fine (`Left/hair`, `Right/hair`). Two layers named the same in one
+  folder work, but if a new version has more or fewer of them, **Update art from PSD** refuses it.
 - **More poses are groups.** Add groups named `reload` and `aim` next to `idle`, each with its own copy of the layers,
   for the reload and aim poses. Each group's `head` turns on its own.
 - **A new version keeps the setup.** When you send an updated PSD with the same layer names, the streamer uses
-  **Update art from PSD** and keeps everything they set up.
+  **Advanced** → **RIG** → **Update art from PSD…** and keeps everything they set up.

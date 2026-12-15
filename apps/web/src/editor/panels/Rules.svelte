@@ -4,7 +4,7 @@
   import { app, listenKey, toast } from '../store.svelte';
   import { keyName } from '../keys';
   import { isId, type State } from '../../model/format';
-  import { addRule, costumesOf, isCostume, kindOf, moveState, removePose, removeState, renamePose, setCostume, setKind, type Kind } from '../rules';
+  import { addRule, costumesOf, fieldNumber, isCostume, keyClash, kindOf, moveState, removePose, removeState, renamePose, setCostume, setKind, type Kind } from '../rules';
 
   const model = $derived(app.model!);
   const profile = $derived(app.profile!);
@@ -30,6 +30,7 @@
     if (!confirm(`Delete the pose "${pose}"${rules.length ? ` and its rules (${rules.join(', ')})` : ''}? Its parts stay, in their other poses.`)) return;
     const refused = removePose(model, pose);
     if (refused) toast(refused);
+    else if (app.force === pose) app.force = ''; // the preview was held on it
   }
   function costume(pose: string, on: boolean) {
     setCostume(model, pose, on);
@@ -49,7 +50,14 @@
   }
   async function bind(action: string) {
     const vk = await listenKey(action);
-    if (vk) profile.keys[action] = vk;
+    if (!vk) return;
+    profile.keys[action] = vk;
+    const clash = keyClash(model, profile.keys, action);
+    if (clash) toast(clash);
+  }
+  function retype(st: State, e: Event & { currentTarget: HTMLSelectElement }) {
+    const refused = setKind(model, st, e.currentTarget.value as Kind);
+    if (refused) { e.currentTarget.value = kindOf(st); toast(refused); }
   }
   function dropRule(target: string) {
     over = '';
@@ -88,7 +96,7 @@
       <div class="rule-head">
         <span class="handle" draggable="true" role="button" tabindex="-1" aria-label="Drag to reorder" ondragstart={() => (dragging = st.id)} ondragend={() => { dragging = ''; over = ''; }}>⠿</span>
         <b class="rule-id" title="Rule id (animations are keyed under it)">{st.id}</b>
-        <select value={kind} onchange={e => setKind(model, st, e.currentTarget.value as Kind)} aria-label="When {st.id} is on">
+        <select value={kind} onchange={e => retype(st, e)} aria-label="When {st.id} is on">
           {#each KINDS as k (k.id)}<option value={k.id}>{k.label}</option>{/each}
         </select>
         <span class="dim">shows</span>
@@ -103,13 +111,13 @@
       <div class="rule-body">
         {#if st.action}
           <label class="mini">Action <input type="text" value={st.action} onchange={e => setAction(st, e)} /></label>
-          <button class="keybtn" class:listening={app.binding === st.action} class:warn={!profile.keys[st.action]} onclick={() => bind(st.action!)}>
-            {app.binding === st.action ? 'Press a key…' : profile.keys[st.action] ? keyName(profile.keys[st.action]) : 'No key: click to bind'}
+          <button class="keybtn" class:listening={app.binding === st.action} class:warn={!profile.keys[st.action]} onclick={() => bind(st.action!)} title="One key or mouse button, no combos (Ctrl+R binds only Ctrl)">
+            {app.binding === st.action ? 'Press one key…' : profile.keys[st.action] ? keyName(profile.keys[st.action]) : 'No key: click to bind'}
           </button>
         {/if}
-        {#if kind === 'press' || kind === 'extra'}<label class="mini">Length <input type="number" min="0" step="50" bind:value={st.durationMs} /> ms</label>{/if}
-        {#if kind === 'hold'}<label class="mini" title="Stays on this long after you let go">Linger <input type="number" min="0" step="50" bind:value={st.lingerMs} /> ms</label>{/if}
-        {#if kind === 'extra'}<label class="mini">Every <input type="number" min="1" max="3600" bind:value={st.every} /> s, about</label>{/if}
+        {#if kind === 'press' || kind === 'extra'}<label class="mini">Length <input type="number" min="0" step="50" value={st.durationMs} onchange={e => (st.durationMs = fieldNumber(e.currentTarget, st.durationMs, 0))} /> ms</label>{/if}
+        {#if kind === 'hold'}<label class="mini" title="Stays on this long after you let go">Linger <input type="number" min="0" step="50" value={st.lingerMs} onchange={e => (st.lingerMs = fieldNumber(e.currentTarget, st.lingerMs, 0))} /> ms</label>{/if}
+        {#if kind === 'extra'}<label class="mini">Every <input type="number" min="1" max="3600" value={st.every} onchange={e => (st.every = fieldNumber(e.currentTarget, st.every ?? 10, 1, 3600))} /> s, about</label>{/if}
         <label class="check-inline"><input type="checkbox" bind:checked={st.recoil} /> recoil on fire</label>
         <label class="check-inline"><input type="checkbox" bind:checked={st.bob} /> bob</label>
         <label class="mini" title="How much the body leans with the mouse">Lean <input type="range" min="0" max="1" step="0.05" bind:value={st.lean} /> {Math.round(st.lean * 100)}%</label>

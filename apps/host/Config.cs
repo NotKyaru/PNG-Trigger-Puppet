@@ -24,7 +24,7 @@ static class Config
     public static Dictionary<int, List<string>> LoadKeyMap(string path)
     {
         try { return ParseKeyMap(File.ReadAllBytes(path)); }
-        catch (Exception e) when (IsBadJson(e) || e is IOException)
+        catch (Exception e) when (IsBadJson(e) || e is IOException or UnauthorizedAccessException)
         {
             Program.Log($"could not read keys from {path}, using defaults: {e.Message}");
             return new(DefaultKeys);
@@ -44,7 +44,7 @@ static class Config
     public static (bool On, string? Device) LoadMic(string path)
     {
         try { return ParseMic(File.ReadAllBytes(path)); }
-        catch (Exception e) when (IsBadJson(e) || e is IOException) { return (false, null); }
+        catch (Exception e) when (IsBadJson(e) || e is IOException or UnauthorizedAccessException) { return (false, null); }
     }
 
     // Parses JSON and checks its "format" marker (full validation happens in the pages, which own the schema).

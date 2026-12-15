@@ -30,6 +30,8 @@ static class Http
 
     internal static void Send(NetworkStream s, string status, string type = "text/plain", ArraySegment<byte> body = default, string extraHeaders = "")
     {
+        // pages may be framed only by our own pages (the panel's preview), not by a site tricking clicks into the panel
+        if (type.StartsWith("text/html")) extraHeaders += "Content-Security-Policy: frame-ancestors 'self'\r\n";
         Write(s, $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Count}\r\nCache-Control: no-cache\r\n{extraHeaders}Connection: close\r\n\r\n");
         s.Write(body);
     }

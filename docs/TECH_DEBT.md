@@ -6,9 +6,10 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 
 | Where | Limit | Fix when |
 |---|---|---|
-| `apps/web/src/editor/rig/tree.ts:100` (`absorbPart`) | The absorbed part's own scale and rotation are dropped | Parts drawn at another scale or angle get merged |
+| `apps/web/src/editor/rig/tree.ts:102` (`absorbPart`) | The absorbed part's physics, keys and other settings are dropped: it moves like the part it joins | Parts with their own motion get merged |
+| `apps/web/src/engine/engine.ts:649` | A bendy part bends on a grid the size of its first drawing: its other drawings, if sized differently, bend a little off | A bendy part's drawings differ in size (not stated in the comment) |
 | `apps/web/src/model/pngtuber.ts:108` | PNGTuber Plus wobble at different x/y speeds becomes the faster one | Imported models need per-axis speeds |
-| `apps/web/src/model/psd.ts:85` | A hidden PSD layer forgets which pose group it was in | A multi-pose PSD has hidden alternates per pose |
+| `apps/web/src/model/psd.ts:138` | A hidden PSD layer forgets which pose group it was in | A multi-pose PSD has hidden alternates per pose |
 
 ## Open
 
@@ -25,6 +26,27 @@ Known limits, kept on purpose until they matter. Each has a trigger: when it hap
 |---|---|
 | TypeScript stays on 6.x (7.0 is out) | svelte-check supports TypeScript 5–6 only. 6.0 still gets security fixes |
 | `npm audit` and `dotnet list package --vulnerable`: clean on 2026-12-04 | — |
+
+## Cleared on 2026-12-11
+
+- Model format 4: a 1.x app refuses a 2.0 model instead of dropping its head turns, pupils, brows and bend. Version 3
+  still opens; a newer version asks to update the app.
+- Saves name the model and profile they were loaded from, and which save of the file: a window whose model was
+  switched or saved elsewhere is refused (409) instead of writing over it.
+- Two saves at once no longer fight over one temp file, and a save waits a moment while OBS is reading the file.
+- The app window stops drawing while it's hidden in the tray (≈16% of a core all stream long).
+- OBS loads a saved model in place, keeps the costume and hotkey parts, and tries again when the app restarts.
+- Textures are destroyed with their GPU copy on every rebuild; a missing image leaves out its part, not the model.
+- An unplugged microphone no longer holds the mouth open and is picked up again when it's back (renumbered too).
+- Left/right Shift, Ctrl and Alt (160–165) in a profile fire: raw input only reported 16–18.
+- PSD import: clipping and layer masks drawn, folder names in part ids, poses only from pose-named groups, hidden
+  layers and the paper come in hidden, hidden folders go first past 200 layers.
+- **Update art from PSD** refuses when same-name layers changed in number, instead of writing art onto other parts.
+- `absorbPart` refuses a part with its own scale, rotation or poses instead of dropping them.
+- Springs too stiff for the sub-step are capped, a spring gone NaN restarts, a one-frame jump no longer flashes a squash.
+- A close from another program (Stream Deck, AutoHotkey) only hides the window; a crashed panel window is replaced.
+- Windows device names (`con.png`...) are refused or renamed; error messages no longer show folder paths; other sites
+  can't frame the pages (`frame-ancestors 'self'`).
 
 ## Cleared on 2026-12-04
 

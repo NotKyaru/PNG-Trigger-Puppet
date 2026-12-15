@@ -63,11 +63,20 @@ export interface Frame {
 export interface Art {
   canvas?: { w: number; h: number };
   sizes: Record<string, [number, number]>;
+  /** Parts left out because their drawing is missing or broken. */
+  missing?: string[];
 }
 
 const clamp = (v: number, lim = 1) => Math.max(-lim, Math.min(lim, v));
 const RAD = Math.PI / 180;
 const STEP = 1 / 120; // physics sub-step: the same motion at any frame rate
+
+/**
+ * Screen px per canvas px of a model fit into the OBS source size the app tells people to set, 1000x1200 (the
+ * overlay's 5% margin): the view every caller passes to update(), whatever size it draws at. So the panel's preview
+ * moves as a miniature of the stream, and a bigger or smaller source scales the motion with the art.
+ */
+export const streamView = (canvas: { w: number; h: number }) => Math.min((1000 * 0.9) / canvas.w, (1200 * 0.9) / canvas.h);
 
 // ---------- matrices ----------
 const ID: Mat = [1, 0, 0, 1, 0, 0];
@@ -96,6 +105,7 @@ export function invert(M: Mat): Mat {
  * cards slide one way and back cards the other. Linear around the pivot; no motion at 0°, where the art is as drawn.
  */
 export function turnAt(p: [number, number], z: number, yaw: number, pitch: number, f: number): Mat {
+  z = Math.max(-f, Math.min(0.5 * f, z)); // at the focal length a card shrinks to a point, past it it flips
   const cy = Math.cos(yaw * RAD), sy = Math.sin(yaw * RAD), cp = Math.cos(pitch * RAD), sp = Math.sin(pitch * RAD);
   const proj = (x: number, y: number): [number, number] => {
     const x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
@@ -186,7 +196,7 @@ export function drawingAt(keys: Key[] | undefined, t: number) {
   return img;
 }
 
-interface Body { p: [number, number]; v: [number, number]; last: [number, number] | null; slow?: number }
+interface Body { p: [number, number]; v: [number, number]; last: [number, number] | null; slow?: number; vys?: [number, number] }
 
 export class Engine {
   private prev: Input | null = null;
@@ -266,6 +276,9 @@ export class Engine {
     }
     this.clips = new Set(model.sprites.filter(s => s.mask).map(s => s.id));
     for (const id of [...this.bodies.keys()]) if (!byId.has(id)) this.bodies.delete(id);
+    // the costume and hotkeys stay as they are (a save on stream keeps them) unless the model no longer has them
+    if (this.costume && !model.states.some(s => s.id === this.costume)) this.costume = null;
+    for (const a of [...this.toggles.keys()]) if (!model.sprites.some(s => s.toggle === a)) this.toggles.delete(a);
     this.looks = model.sprites.some(s => s.look);
   }
 
@@ -355,7 +368,7 @@ export class Engine {
   }
 
   /**
-   * @param view screen px per canvas px, as drawn (keeps lean and kicks the same size on screen)
+   * @param view screen px per canvas px that lean and kicks are sized for: streamView(canvas) in every view
    * @param still no motion at all (the editor while you place things)
    * @param scrub show the animation at this ms instead of playing it (the editor's timeline; works when still)
    * @param clipOf play this state's animation instead of the active one's (the editor's timeline)
@@ -408,13 +421,15 @@ export class Engine {
     let busy = false; // a state with an action is on: idle extras wait
     const active = (s: State) => {
       if (!s.action && s.every) {
-        // an idle extra: plays its animation now and then, only while nothing else is going on
+        // an idle extra: plays its animation now and then, only while nothing else is going on (one with no length
+        // would only flash its pose for a frame)
+        if (!clipLength(s)) return false;
         const wait = () => s.every! * 1000 * (0.6 + 0.8 * this.random());
         if (!this.nextExtra.has(s.id)) this.nextExtra.set(s.id, now + wait());
         if (busy) { this.until.delete(s.id); this.nextExtra.set(s.id, now + wait()); return false; }
         if (now < (this.until.get(s.id) ?? -Infinity)) return true;
         if (now < this.nextExtra.get(s.id)!) return false;
-        this.until.set(s.id, now + Math.max(clipLength(s), 1));
+        this.until.set(s.id, now + clipLength(s));
         this.nextExtra.set(s.id, now + clipLength(s) + wait());
         return true;
       }
@@ -422,7 +437,8 @@ export class Engine {
       if (s.mode === 'switch') return this.costume === s.id;
       const until = this.until.get(s.id) ?? -Infinity;
       if (s.mode === 'press') {
-        if (pressed(s.action) && !(now < until)) this.until.set(s.id, now + s.durationMs);
+        // it lasts as long as its animation, keys past its length included, so it isn't cut off and snapped back
+        if (pressed(s.action) && !(now < until)) this.until.set(s.id, now + clipLength(s));
         return now < (this.until.get(s.id) ?? -Infinity);
       }
       if (held(s.action) || pressed(s.action)) { this.until.set(s.id, now + s.lingerMs); return true; }
@@ -539,6 +555,8 @@ export class Engine {
     /** Per head with a curve: what its parts need to turn as a round shape. */
     const curves = new Map<string, { turnZ: (z: number) => Mat; Wi: Mat; cx: number; cy: number; rx: number; ry: number; B: number; c: number }>();
     const world = new Map<string, Mat>();
+    /** Per sprite: shown by its voice/eyes rule and its parents', and its fade times theirs. */
+    const shown = new Map<string, { on: boolean; fade: number }>();
     const out: Record<string, SpriteFrame> = {};
     this.order.forEach((sp, i) => {
       let parent = (sp.parent && world.get(sp.parent)) || B;
@@ -572,19 +590,26 @@ export class Engine {
       // follow-through: the pivot trails where the parent puts it, on a spring
       const target = apply(W, O[0], O[1]);
       let b = this.bodies.get(sp.id);
-      if (!b || still) { b = { p: [...target], v: [0, 0], last: null }; this.bodies.set(sp.id, b); }
+      // a spring knocked out of the numbers (NaN) starts again where the part is, instead of vanishing for good
+      if (!b || still || !Number.isFinite(b.p[0] + b.p[1] + b.v[0] + b.v[1])) { b = { p: [...target], v: [0, 0], last: null }; this.bodies.set(sp.id, b); }
       if (sp.drag > 0 && !still) {
-        const w0 = 4 / sp.drag, zeta = 1 - 0.85 * sp.spring;
+        // stiffer than 80 the sub-step can't keep up: the spring rings ever wider and blows up (drag under 0.05)
+        const w0 = Math.min(4 / sp.drag, 80), zeta = 1 - 0.85 * sp.spring;
         for (let n = 0; n < steps; n++) for (let c = 0; c < 2; c++) {
           b.v[c] += (w0 * w0 * (target[c] - b.p[c]) - 2 * zeta * w0 * b.v[c]) * STEP;
           b.p[c] += b.v[c] * STEP;
         }
       } else b.p = [...target];
+      // up/down speed: the middle one of the last three frames. A jump in one frame (the recoil kick, a pose change)
+      // drops out instead of flashing a stretch; real motion (a hop, the bob) passes as it was, a frame late.
       const vy = b.last && dt > 0 ? (target[1] - b.last[1]) / dt : 0;
+      const [v1, v2] = b.vys ?? [0, 0];
+      const mid = Math.max(Math.min(v1, v2), Math.min(Math.max(v1, v2), vy));
+      if (dt > 0) b.vys = [v2, vy];
       b.last = target;
       const dx = b.p[0] - target[0], dy = b.p[1] - target[1];
       const tilt = clamp((sp.rotDrag * dx + sp.rotDragY * dy) / 10, sp.rotLimit);
-      const sq = 1 + clamp((-vy * sp.squash) / 3000, 0.3);
+      const sq = 1 + clamp((-mid * sp.squash) / 3000, 0.3);
       // a bendy part's tip trails its root's swing a little: that whip makes the bend an S now and then
       b.slow = b.slow === undefined ? tilt + wr : b.slow + (tilt + wr - b.slow) * (1 - Math.exp(-dt / 0.15));
       if (bendy) W = mul(about(target[0], target[1], scale(1 / sq, sq)), W); // the swing and lag become the bend
@@ -657,11 +682,16 @@ export class Engine {
         fade = was + Math.max(-dt / fadeIn, Math.min(dt / fadeIn, fade - was));
       }
       this.fades.set(sp.id, fade);
+      // a part hidden by a hotkey, an action, the voice or a blink hides the parts that follow it (its poses don't)
+      const up = sp.parent ? shown.get(sp.parent) : undefined;
+      const on = (up?.on ?? true) && (!sp.talk || (sp.talk === 'talking') === talking) && (!sp.eyes || (sp.eyes === 'closed') === shutNow);
+      fade *= up?.fade ?? 1;
+      shown.set(sp.id, { on, fade });
       let pts = bendAt || curveAt ? grid(size[0], size[1], (x, y) => { let p: [number, number] = [x, y]; if (bendAt) p = bendAt(...p); if (curveAt) p = curveAt(...p); return p; }) : undefined;
       let mm = m;
       if (pts && this.clips.has(sp.id)) { mm = mul(m, fit(pts, size[0], size[1])); pts = undefined; }
       out[sp.id] = {
-        visible: fade > 0 && sp.show.includes(pose) && (!sp.talk || (sp.talk === 'talking') === talking) && (!sp.eyes || (sp.eyes === 'closed') === shutNow),
+        visible: on && fade > 0 && sp.show.includes(pose),
         m: mm,
         frame,
         alpha: key.a * fade,

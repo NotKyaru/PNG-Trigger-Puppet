@@ -10,13 +10,15 @@ namespace PNGTriggerPuppet;
 
 // Tiny local web server, reachable from this PC only:
 //   GET  /, /editor.html, /<asset>  pages (baked into the .exe; --web <dir> serves them from disk instead)
-//   GET  /model/<file>       the active model: model.json and its images
-//   GET  /profile.json       the active profile
+//   GET  /model/<file>       the active model: model.json and its images (headers X-Model: its id, X-Rev: which save)
+//   GET  /profile.json       the active profile (headers X-Profile: its id, X-Rev: which save)
 //   GET  /events             live input as actions, plus the microphone level (Server-Sent Events)
-//   GET  /api/state          models, profiles, which are active, and the microphones
+//   GET  /api/state          models, profiles, which are active, the microphones, and micMissing (the chosen one isn't plugged in)
 //   GET  /api/export         the active model as a .puppet (zip) download
 //   PUT  /model/<file>       save model.json or upload an image into the active model
 //   PUT  /profile.json       save the active profile
+//                            (?model=id / ?profile=id: 409 if another one is active by now;
+//                             &rev=X-Rev of the GET: 409 if it was saved since. The answer carries the new X-Rev)
 //   PUT  /api/import         add a model from a .puppet/.zip body; answers {"id": ...}
 //   POST /api/activate       {"model": id?, "profile": id?}
 //   POST /api/bind           waits for the next key/button press, for rebinding
@@ -50,8 +52,14 @@ static class Server
     internal static bool IsLocal(string? hostOrOrigin, string prefix) =>
         hostOrOrigin == $"{prefix}localhost:{port}" || hostOrOrigin == $"{prefix}127.0.0.1:{port}";
 
+    // Windows drops a trailing dot or space and treats con.png as the console: such names would hang, fail or vanish
     internal static bool IsPlainName(string name) =>
-        name.Length is > 0 and < 200 && !name.StartsWith('.') && name.All(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or ' ' or '(' or ')');
+        name.Length is > 0 and < 200 && !name.StartsWith('.') && !name.EndsWith('.') && !name.EndsWith(' ') && !Storage.IsDeviceName(name)
+        && name.All(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or ' ' or '(' or ')');
+
+    /** "<name> copy", kept within the 80-character name limit by cutting the end (never half an emoji). */
+    internal static string CopyName(string name) =>
+        (name.Length > 75 ? name[..(char.IsHighSurrogate(name[74]) ? 74 : 75)] : name) + " copy";
 
     internal static bool IsImage(string name) => Storage.ImageTypes.Contains(Path.GetExtension(name).ToLowerInvariant());
 
@@ -79,7 +87,10 @@ static class Server
 
                 // Refuse anything not addressed to localhost (DNS rebinding)...
                 if (!IsLocal(host, "")) { Send(s, "403 Forbidden"); return; }
-                string path = Uri.UnescapeDataString(parts[1].Split('?')[0]);
+                string[] target = parts[1].Split('?', 2);
+                string path = Uri.UnescapeDataString(target[0]);
+                // ?model=id / ?profile=id: the one the panel loaded, so a save can't land in one another window switched to
+                var query = System.Web.HttpUtility.ParseQueryString(target.Length > 1 ? target[1] : "");
 
                 if (method is "PUT" or "POST")
                 {
@@ -93,12 +104,12 @@ static class Server
                     if (body is null) return; // cut off: change nothing
                     if (method == "POST" && path == "/api/activate") Activate(s, body);
                     else if (method == "PUT" && path == "/api/import") Import(s, body);
-                    else if (method == "PUT" && path == "/profile.json") SaveProfile(s, body);
+                    else if (method == "PUT" && path == "/profile.json") SaveProfile(s, body, query["profile"], query["rev"]);
                     else if (method == "POST" && path == "/api/rename") Rename(s, body);
                     else if (method == "POST" && path == "/api/duplicate") Duplicate(s, body);
                     else if (method == "POST" && path == "/api/delete") Delete(s, body);
                     else if (method == "POST" && path == "/api/theme") SetTheme(s, body);
-                    else if (method == "PUT" && path.StartsWith("/model/")) SaveModelFile(s, path["/model/".Length..], body);
+                    else if (method == "PUT" && path.StartsWith("/model/")) SaveModelFile(s, path["/model/".Length..], body, query["model"], query["rev"]);
                     else Send(s, "404 Not Found");
                     return;
                 }
@@ -108,12 +119,19 @@ static class Server
                     case "/events": Stream(s); return;
                     case "/api/state": SendJson(s, State()); return;
                     case "/api/export": Export(s); return;
-                    case "/profile.json": SendFile(s, Storage.ActiveProfileFile); return;
+                }
+                // X-Profile / X-Model: which one this is, and X-Rev: which save of it, so the panel can name both when it saves.
+                // (Rev is taken before the file is read: a save in between then looks like a change, never the other way round.)
+                if (path == "/profile.json")
+                {
+                    string id = Storage.ActiveProfile, file = Path.Combine(Storage.ProfilesDir, id + ".json");
+                    SendFile(s, file, $"X-Profile: {id}\r\nX-Rev: {Rev(file)}\r\n");
+                    return;
                 }
                 if (path.StartsWith("/model/"))
                 {
-                    string name = path["/model/".Length..];
-                    if (IsPlainName(name) && Storage.HasModel) SendFile(s, Path.Combine(Storage.ActiveModelDir, name)); else Send(s, "404 Not Found");
+                    string name = path["/model/".Length..], id = Storage.ActiveModel, file = Path.Combine(Storage.ModelsDir, id, name);
+                    if (IsPlainName(name) && id != "") SendFile(s, file, $"X-Model: {id}\r\nX-Rev: {Rev(file)}\r\n"); else Send(s, "404 Not Found");
                     return;
                 }
                 string page = path == "/" ? "index.html" : path.TrimStart('/');
@@ -121,7 +139,7 @@ static class Server
                 if (bytes is null) Send(s, "404 Not Found"); else Send(s, "200 OK", Mime(page), bytes);
             }
         }
-        catch (IOException) { } // client went away
+        catch (IOException e) when (e.InnerException is SocketException) { } // client went away
         catch (Exception e) { Program.Log($"request failed: {e}"); } // one bad request must not end the app (and the OBS overlay)
     }
 
@@ -133,6 +151,7 @@ static class Server
         models = Storage.Models().Select(m => new { id = m.Id, name = m.Name }),
         profiles = Storage.Profiles().Select(p => new { id = p.Id, name = p.Name }),
         mics = Mic.Devices(),
+        micMissing = Mic.Missing(), // the profile's mic isn't plugged in: the Windows default one listens instead
         version = Program.Version,
     };
 
@@ -150,9 +169,9 @@ static class Server
         return ms.ToArray();
     }
 
-    static void SendFile(NetworkStream s, string file)
+    static void SendFile(NetworkStream s, string file, string extraHeaders = "")
     {
-        if (File.Exists(file)) Send(s, "200 OK", Mime(file), File.ReadAllBytes(file));
+        if (File.Exists(file)) Send(s, "200 OK", Mime(file), File.ReadAllBytes(file), extraHeaders);
         else Send(s, "404 Not Found");
     }
 
@@ -194,8 +213,14 @@ static class Server
         SendJson(s, State());
     }
 
-    static void SaveProfile(NetworkStream s, byte[] body)
+    /** Which save of a file this is: its last write time. A save that names an older one would undo another window's. */
+    internal static string Rev(string file) => File.GetLastWriteTimeUtc(file).Ticks.ToString();
+
+    static void SaveProfile(NetworkStream s, byte[] body, string? loaded, string? rev)
     {
+        string id = Storage.ActiveProfile, file = Path.Combine(Storage.ProfilesDir, id + ".json");
+        if (loaded != null && loaded != id) { Fail(s, "409 Conflict", "This profile was switched in another window. Reload to keep editing."); return; }
+        if (rev != null && rev != Rev(file)) { Fail(s, "409 Conflict", "This profile was changed in another window. Reload to see it before saving."); return; }
         Dictionary<int, List<string>> keyMap;
         (bool On, string? Device) mic;
         try
@@ -205,31 +230,34 @@ static class Server
             mic = Config.ParseMic(body);
         }
         catch (Exception e) when (Config.IsBadJson(e)) { Fail(s, "400 Bad Request", "Profile is not valid: " + e.Message); return; }
-        if (!WriteFile(s, Storage.ActiveProfileFile, body)) return;
+        if (!WriteFile(s, file, body)) return;
         Input.SetKeyMap(keyMap);
         Mic.Enable(mic.On, mic.Device);
         Interlocked.Increment(ref version);
-        Send(s, "200 OK");
+        Send(s, "200 OK", extraHeaders: $"X-Rev: {Rev(file)}\r\n");
     }
 
-    static void SaveModelFile(NetworkStream s, string name, byte[] body)
+    static void SaveModelFile(NetworkStream s, string name, byte[] body, string? loaded, string? rev)
     {
         bool isModel = name == "model.json";
-        // no model yet: files would land loose in the models folder
-        if (!Storage.HasModel) { Fail(s, "404 Not Found", "No model yet: import one first"); return; }
+        string id = Storage.ActiveModel, file = Path.Combine(Storage.ModelsDir, id, name);
+        if (loaded != null && loaded != id) { Fail(s, "409 Conflict", "This model was switched in another window. Reload to keep editing."); return; }
+        // no model yet: files would land loose in the models folder. (Not ModelExists: mid-swap of another save, model.json is briefly gone.)
+        if (id == "") { Fail(s, "404 Not Found", "No model yet: import one first"); return; }
         if (!IsPlainName(name) || !(isModel || IsImage(name)))
         {
             Fail(s, "400 Bad Request", "Only model.json or .png/.jpg/.webp/.gif images");
             return;
         }
+        if (rev != null && rev != Rev(file)) { Fail(s, "409 Conflict", "This model was changed in another window. Reload to see it before saving."); return; }
         if (isModel)
         {
             try { Config.ParseOfFormat(body, Storage.ModelFormat); }
             catch (Exception e) when (Config.IsBadJson(e)) { Fail(s, "400 Bad Request", "Model is not valid: " + e.Message); return; }
         }
-        if (!WriteFile(s, Path.Combine(Storage.ActiveModelDir, name), body)) return;
-        if (isModel) Interlocked.Increment(ref version);
-        Send(s, "200 OK");
+        if (!WriteFile(s, file, body)) return;
+        if (isModel) Interlocked.Increment(ref version); // not on images: OBS would flicker while art is uploaded
+        Send(s, "200 OK", extraHeaders: $"X-Rev: {Rev(file)}\r\n");
     }
 
     /** A string field of a small JSON request, or null (missing, not a string, or not JSON). */
@@ -246,7 +274,12 @@ static class Server
     {
         if (!Storage.ModelExists(id)) { Fail(s, "404 Not Found", "No such model"); return null; }
         try { return Config.ParseOfFormat(File.ReadAllBytes(Path.Combine(Storage.ModelsDir, id!, "model.json")), Storage.ModelFormat); }
-        catch (Exception e) when (Config.IsBadJson(e) || e is IOException) { Fail(s, "500 Internal Server Error", "Can't read that model: " + e.Message); return null; }
+        catch (Exception e) when (Config.IsBadJson(e) || e is IOException or UnauthorizedAccessException)
+        {
+            Program.Log($"reading model {id} failed: {e.Message}");
+            Fail(s, "500 Internal Server Error", "Can't read that model: its model.json is damaged or locked.");
+            return null;
+        }
     }
 
     // {"model": id, "name": "New name"}: only the name people see changes, not the folder (id).
@@ -256,9 +289,11 @@ static class Server
         if (string.IsNullOrEmpty(name) || name.Length > 80) { Fail(s, "400 Bad Request", "Use a name of 1 to 80 characters"); return; }
         if (ReadModel(s, id) is not JsonNode model) return;
         model["name"] = name;
-        if (!WriteFile(s, Path.Combine(Storage.ModelsDir, id!, "model.json"), JsonSerializer.SerializeToUtf8Bytes(model, Pretty))) return;
+        string file = Path.Combine(Storage.ModelsDir, id!, "model.json");
+        if (!WriteFile(s, file, JsonSerializer.SerializeToUtf8Bytes(model, Pretty))) return;
         if (id == Storage.ActiveModel) Interlocked.Increment(ref version);
-        SendJson(s, State());
+        // its new revision: the panel that renamed it must not see its own rename as another window's change
+        Send(s, "200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(State()), $"X-Model: {id}\r\nX-Rev: {Rev(file)}\r\n");
     }
 
     // {"model": id}: a copy named "<name> copy", not made active.
@@ -266,8 +301,7 @@ static class Server
     {
         string? id = Field(body, "model");
         if (ReadModel(s, id) is not JsonNode model) return;
-        string name = Storage.NameOf(model, id!) + " copy";
-        if (name.Length > 80) name = name[^80..];
+        string name = CopyName(Storage.NameOf(model, id!));
         model["name"] = name;
         string tmp = Path.Combine(Storage.ModelsDir, ".copy-" + Guid.NewGuid().ToString("N"));
         try
@@ -276,11 +310,13 @@ static class Server
             foreach (var f in Directory.GetFiles(Path.Combine(Storage.ModelsDir, id!)).Where(f => IsPlainName(Path.GetFileName(f)) && IsImage(f)))
                 File.Copy(f, Path.Combine(tmp, Path.GetFileName(f)));
             File.WriteAllBytes(Path.Combine(tmp, "model.json"), JsonSerializer.SerializeToUtf8Bytes(model, Pretty));
-            string newId = Storage.NewModelId(name);
-            Directory.Move(tmp, Path.Combine(Storage.ModelsDir, newId));
-            SendJson(s, new { id = newId });
+            SendJson(s, new { id = Storage.AddModel(tmp, name) });
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Program.Log("duplicate failed: " + e.Message); Fail(s, "500 Internal Server Error", e.Message); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Program.Log("duplicate failed: " + e.Message);
+            Fail(s, "500 Internal Server Error", "Windows couldn't write the copy (is the disk full, or a file open somewhere?)");
+        }
         finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
     }
 
@@ -318,6 +354,11 @@ static class Server
             var files = zip.Entries.Where(e => e.Length > 0 && !e.FullName.EndsWith('/'))
                                    .Where(e => IsPlainName(e.Name) && (e.Name == "model.json" || IsImage(e.Name)))
                                    .ToList();
+            if (zip.Entries.FirstOrDefault(e => IsImage(e.Name) && Storage.IsDeviceName(e.Name)) is { } odd)
+            {
+                Fail(s, "400 Bad Request", $"A picture in this model is named \"{odd.Name}\", a name Windows keeps for itself. Rename that picture and import again.");
+                return;
+            }
             if (files.Sum(e => e.Length) > MaxUnzipped) { Fail(s, "400 Bad Request", "Model is too big when unpacked"); return; }
             if (files.Select(e => e.Name.ToLowerInvariant()).Distinct().Count() != files.Count) { Fail(s, "400 Bad Request", "Two files in the model have the same name"); return; }
             var modelEntry = files.FirstOrDefault(e => e.Name == "model.json");
@@ -333,12 +374,18 @@ static class Server
 
             Directory.CreateDirectory(tmp);
             foreach (var e in files) e.ExtractToFile(Path.Combine(tmp, e.Name)); // names are plain: no path tricks possible
-            string id = Storage.NewModelId(name);
-            Directory.Move(tmp, Path.Combine(Storage.ModelsDir, id));
-            SendJson(s, new { id });
+            SendJson(s, new { id = Storage.AddModel(tmp, name) });
         }
-        catch (Exception e) when (e is InvalidDataException || Config.IsBadJson(e)) { Fail(s, "400 Bad Request", "Not a valid model file: " + e.Message); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Program.Log("import failed: " + e.Message); Fail(s, "500 Internal Server Error", e.Message); }
+        catch (Exception e) when (e is InvalidDataException || Config.IsBadJson(e))
+        {
+            Program.Log("import refused: " + e.Message);
+            Fail(s, "400 Bad Request", "This file is damaged or isn't a PNG-Trigger Puppet model.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Program.Log("import failed: " + e.Message);
+            Fail(s, "500 Internal Server Error", "Windows couldn't save the model (is the disk full?)");
+        }
         finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
     }
 
@@ -351,8 +398,8 @@ static class Server
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Program.Log($"save {file} failed: {e.Message}");
-            Fail(s, "500 Internal Server Error", e.Message);
+            Program.Log($"save {file} failed: {e.Message}"); // the details name folders (and so the Windows user): log only, not on stream
+            Fail(s, "500 Internal Server Error", "Windows couldn't write the file (is the disk full, or the file open in another program?)");
             return false;
         }
     }

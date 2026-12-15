@@ -20,8 +20,8 @@
     </select>
   </label>
   <div class="tools spaced">
-    <button onclick={importFile}>Import model…</button>
-    <button onclick={fromImages} title="Pick several images (Ctrl+A in the folder): each one becomes a part">New from PNGs…</button>
+    <button onclick={importFile} disabled={app.importing}>Import model…</button>
+    <button onclick={fromImages} disabled={app.importing} title="Pick several images (Ctrl+A in the folder): each one becomes a part">New from PNGs…</button>
     <a class="button" href="/api/export" download>Export model</a>
   </div>
   <p class="hint">

@@ -1,7 +1,7 @@
 // Draws a model with WebGL (PixiJS): the OBS page, the panel's preview and the Rig editor all use it.
 // It only places images: the engine decides every sprite's matrix, visibility and drawing.
 import { Application, Container, Matrix, MeshPlane, Sprite as PixiSprite, Texture, type PlaneGeometry } from 'pixi.js';
-import { GRID, type Art, type Frame } from '../engine/engine';
+import { GRID, streamView, type Art, type Frame } from '../engine/engine';
 import type { Model } from '../model/format';
 
 export interface Camera {
@@ -14,8 +14,11 @@ export interface Camera {
 
 export interface Rig {
   readonly canvas: HTMLCanvasElement;
-  /** Screen px per canvas px, as drawn now: what the engine needs to size lean and kicks. */
-  readonly view: number;
+  /**
+   * What the engine sizes lean and kicks by: screen px per canvas px of this model in the 1000x1200 OBS source the app asks for,
+   * not as drawn here, so every view moves alike at its own size.
+   */
+  readonly stream: number;
   /** Loads the model's images (only when they changed) and tells the engine their sizes. */
   setModel(model: Model, imageVersion: number): Promise<Art>;
   update(frame: Frame): void;
@@ -90,50 +93,63 @@ export async function createRig(el: HTMLElement, imageUrl: (src: string, version
     fit.scale.set(mirror ? -scale : scale, scale);
     fit.position.set((vw - size.w * scale) / 2 + (mirror ? size.w * scale : 0) + camera.panX, (vh - size.h * scale) / 2 + camera.panY);
   }
-  app.renderer.on('resize', () => { layout(); app.render(); });
+  app.renderer.on('resize', () => {
+    // the page zoomed or moved to a screen of another density: draw at its pixels, not the first one's
+    if (app.renderer.resolution !== (devicePixelRatio || 1)) app.renderer.resolution = devicePixelRatio || 1;
+    layout();
+    app.render();
+  });
   // the box can change size without the window doing so (the Rig editor's modes change its layout)
   const watch = new ResizeObserver(() => app.resize());
   watch.observe(el);
 
   async function build(m: Model, version: number, key: string) {
     const mine = ++generation;
-    const images = await Promise.all(m.sprites.map(s => Promise.all(s.images.map(d => loadImage(imageUrl(d.src, version))))));
+    // a missing or broken drawing leaves out its part, not the whole model
+    const images = await Promise.all(m.sprites.map(s => Promise.all(s.images.map(d => loadImage(imageUrl(d.src, version))))
+      .catch((e: Error) => { console.warn(`Left out "${s.id}": ${e.message}`); return null; })));
     if (mine !== generation) return; // a newer model arrived while these were loading
     clearGhosts();
-    for (const d of drawn.values()) { d.sprite.destroy(); d.mask?.destroy(); d.frames.forEach(t => t.destroy()); }
+    // with their GPU copies: each build loads its own images (skipCache), so no new part shares these
+    for (const d of drawn.values()) { d.sprite.destroy(); d.mask?.destroy(); d.frames.forEach(t => t.destroy(true)); }
     art.removeChildren();
     drawn = new Map();
     const sizes: Art['sizes'] = {};
     m.sprites.forEach((s, i) => {
+      const imgs = images[i];
+      if (!imgs) return;
       // mipmaps: art drawn far smaller than its file (a PSD-sized model in an OBS corner) stays smooth instead of shimmering
-      const frames = images[i].map(img => Texture.from({ resource: img, autoGenerateMipmaps: true }, true));
+      const frames = imgs.map(img => Texture.from({ resource: img, autoGenerateMipmaps: true }, true));
       sizes[s.id] = [frames[0].width, frames[0].height];
       const sprite = piece(frames[0], bends(m, s.id));
       art.addChild(sprite);
-      drawn.set(s.id, { sprite, frames, images: images[i], shown: 0 });
+      drawn.set(s.id, { sprite, frames, images: imgs, shown: 0 });
     });
     // a parent with "mask" clips each child to its shape: a copy of the parent follows it as the child's mask
     for (const s of m.sprites) {
       const p = s.parent ? m.sprites.find(x => x.id === s.parent) : undefined;
-      if (!p?.mask) continue;
-      const mask = new PixiSprite(drawn.get(p.id)!.frames[0]);
+      const pd = p?.mask && drawn.get(p.id), d = drawn.get(s.id);
+      if (!pd || !d) continue;
+      const mask = new PixiSprite(pd.frames[0]);
       art.addChild(mask);
-      const d = drawn.get(s.id)!;
       d.mask = mask;
       d.sprite.mask = mask;
     }
     const first = images[0]?.[0];
-    artInfo = { canvas: m.canvas ?? (first ? { w: first.naturalWidth, h: first.naturalHeight } : undefined), sizes };
+    const missing = m.sprites.filter((_, i) => !images[i]).map(s => s.id);
+    artInfo = { canvas: m.canvas ?? (first ? { w: first.naturalWidth, h: first.naturalHeight } : undefined), sizes, missing };
     builtKey = key;
   }
 
   return {
     canvas: app.canvas,
-    get view() { return scale; },
+    get stream() { return streamView(size); },
     async setModel(m, version) {
       model = m;
       const key = JSON.stringify([version, m.sprites.map(s => [s.id, s.images.map(d => d.src), s.mask, s.parent, bends(m, s.id)])]);
       if (key !== builtKey) await build(m, version, key);
+      else generation++; // what's drawn is wanted again (a change undone): a build still loading for the change must not land
+      if (m !== model) return artInfo; // a newer model came in while this one loaded: it sets the order and mirroring
       for (const s of m.sprites) { const d = drawn.get(s.id); if (d) d.sprite.zIndex = s.z; }
       size = artInfo.canvas ?? size;
       mirror = m.mirror;
@@ -171,8 +187,11 @@ export async function createRig(el: HTMLElement, imageUrl: (src: string, version
         d.sprite.texture = d.frames[d.shown];
         shape(d.sprite, f.pts);
         if (d.mask) {
-          const p = frame.sprites[byId.get(id)?.parent ?? ''];
-          if (p) d.mask.setFromMatrix(new Matrix(...p.m)); // a clip part comes flat: the engine fits its bend into m
+          const pid = byId.get(id)?.parent ?? '', p = frame.sprites[pid], pd = drawn.get(pid);
+          if (p && pd) {
+            d.mask.setFromMatrix(new Matrix(...p.m)); // a clip part comes flat: the engine fits its bend into m
+            d.mask.texture = pd.frames[p.frame] ?? pd.frames[0]; // the drawing the parent shows now (a blink, a mouth)
+          }
         }
       }
       app.render();

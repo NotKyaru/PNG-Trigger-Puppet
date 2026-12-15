@@ -20,7 +20,7 @@ const v2 = (extra: Record<string, unknown> = {}) => ({
 describe('loadModel', () => {
   it('loads the Meddy test model', () => {
     const m = loadModel(demo());
-    expect(m.version).toBe(3);
+    expect(m.version).toBe(4); // a version 3 file, saved as 4
     expect(m.name).toBe('Meddy rig test');
     expect(m.poses).toEqual(['idle', 'reload', 'aim']);
     expect(m.states.map(s => s.id)).toEqual(['reload', 'aim', 'hipfire', 'idle']);
@@ -44,9 +44,19 @@ describe('loadModel', () => {
     expect(problems(() => loadModel(null))).toMatch(/Not a PNG-Trigger Puppet model/);
   });
 
-  it('refuses other format versions with a clear message', () => {
-    expect(problems(() => loadModel({ ...demo(), version: 99 }))).toMatch(/format version 99: this PNG-Trigger Puppet reads version 3 only/);
-    expect(problems(() => loadModel({ ...demo(), version: 1 }))).toMatch(/format version 1/);
+  it('reads versions 3 and 4, and refuses others with a clear message', () => {
+    expect(loadModel({ ...demo(), version: 4 }).version).toBe(4);
+    expect(problems(() => loadModel({ ...demo(), version: 5 }))).toBe('This model was made with a newer PNG-Trigger Puppet: update the app to open it');
+    expect(problems(() => loadModel({ ...demo(), version: 2 }))).toMatch(/format version 2: this PNG-Trigger Puppet reads version 3 and 4/);
+    expect(problems(() => loadModel({ ...demo(), version: '3' }))).toBe('This model\'s format "version" must be a number, like 4');
+    expect(problems(() => loadModel({ ...demo(), version: undefined }))).toMatch(/"version" must be a number/);
+    expect(problems(() => loadProfile({ ...defaultProfile(), version: 2 }))).toMatch(/newer PNG-Trigger Puppet/);
+  });
+
+  it('refuses more than 1000 parts before looking at each', () => {
+    const sprites = Array.from({ length: 1001 }, (_, i) => ({ id: 's' + i, images: [{ src: 'a.png' }], ...(i ? { parent: 's' + (i - 1) } : {}) }));
+    expect(problems(() => loadModel(v2({ sprites })))).toBe('The model has 1001 parts: the most is 1000');
+    expect(() => loadModel(v2({ sprites: sprites.slice(0, 1000) }))).not.toThrow(); // a 1000-deep chain still loads
   });
 
   it('lists every problem with where it is', () => {

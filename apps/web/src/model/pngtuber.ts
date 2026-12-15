@@ -2,7 +2,7 @@
 // of ours, so an existing PNGTuber model gets the keyboard and mouse tracking on top.
 //   - its parent tree, z order, drag, wobble, rotational drag, squash, ignore bounce and clipping carry over
 //   - "show while talking / quiet" and "show while blinking / not" become talk and eyes visibility
-//   - costumes 1..10 become poses with costume keys (unbound: bind them under Keybinds)
+//   - costumes 1..10 become poses with costume keys (unbound: picked in the Keys menu)
 // PNGTuber Plus counts motion per frame at 60 fps; it's converted to seconds here, so it's close, not exact.
 // Pure and unit-tested; editor/pngtuberImport.ts cuts sprite sheets into drawings and packs the .puppet.
 import { MODEL_FORMAT, MODEL_VERSION, newSprite, type Model, type Sprite, type State } from './format';
@@ -85,14 +85,14 @@ export function planPngtuber(doc: unknown, name: string): PngtuberPlan {
   const poses = costumes.map(poseOf);
 
   const ids = new Set<string>(), parts: PngtuberPart[] = [], sprites: Sprite[] = [], spriteOf = new Map<number, Sprite>();
-  for (const it of items) {
+  for (const [index, it] of items.entries()) {
     const png = typeof it.imageData === 'string' ? base64(it.imageData) : null;
     const size = png && pngSize(png);
     if (!png || !size) { warnings.push(`${label(it)}: its image isn't inside the file (an older PNGTuber Plus save?), so it's left out`); continue; }
-    if (size[0] > MAX_SIDE || size[1] > MAX_SIDE) { warnings.push(`${label(it)} is larger than ${MAX_SIDE} px: left out`); continue; }
-    const id = unique(slug(label(it).replace(/\.\w+$/, '')) || 'part', ids);
     const frames = clamp(Math.round(n(it.frames, 1)), 1, 64);
-    const fw = size[0] / frames, h = size[1];
+    const fw = size[0] / frames, h = size[1]; // a sprite sheet is cut into frames: each one counts, not the sheet
+    if (fw > MAX_SIDE || h > MAX_SIDE) { warnings.push(`${label(it)} is larger than ${MAX_SIDE} px: left out`); continue; }
+    const id = unique(slug(label(it).replace(/\.\w+$/, '')) || `part-${index + 1}`, ids);
     const files = frames > 1 ? Array.from({ length: frames }, (_, k) => `${id}-${k + 1}.png`) : [`${id}.png`];
     parts.push({ id, png, frames, files });
 
@@ -124,7 +124,7 @@ export function planPngtuber(doc: unknown, name: string): PngtuberPlan {
     if (it.showBlink === 2) sp.eyes = 'closed';
     if (typeof it.toggle === 'string' && it.toggle && it.toggle !== 'null') {
       sp.toggle = `toggle-${id}`.slice(0, 40);
-      warnings.push(`${id} showed and hid with "${it.toggle}": bind its key under Keybinds (${sp.toggle})`);
+      warnings.push(`${id} showed and hid with "${it.toggle}": pick its key in Keys (Show/hide ${id})`);
     }
     sprites.push(sp);
     spriteOf.set(it.identification, sp);
@@ -153,7 +153,7 @@ export function planPngtuber(doc: unknown, name: string): PngtuberPlan {
   const base = { durationMs: 0, lingerMs: 0, recoil: false, bob: false, lean: 0.35 };
   const states: State[] = poses.length > 1 ? costumes.map(j => ({ id: `costume-${j + 1}`, pose: poseOf(j), action: `costume-${j + 1}`, mode: 'switch' as const, ...base })) : [];
   states.push({ id: 'idle', pose: 'idle', mode: 'hold', ...base });
-  if (poses.length > 1) warnings.push(`Costumes become poses ${poses.join(', ')}: bind costume-1 … under Keybinds to switch (PNGTuber Plus used the keys 1 to 0)`);
+  if (poses.length > 1) warnings.push(`Costumes become poses: pick a key for each in Keys (${poses.map(p => `Wear "${p}"`).join(', ')}; PNGTuber Plus used the keys 1 to 0)`);
 
   const model: Model = {
     format: MODEL_FORMAT,

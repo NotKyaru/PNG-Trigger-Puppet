@@ -1,7 +1,7 @@
 // A head that turns in 3D, as the simple screens and the PSD import set it up: which parts ride on the head and
 // where on it each one is (behind, level with it, on the face, sticking out in front), stored as the parts' depth;
 // and how far pupils look and brows lift, fitted to the art. Pure, unit-tested.
-import type { Model, Sprite } from './format';
+import { MAX_FACE_MOVE, type Model, type Sprite } from './format';
 
 /** Size of each part's first drawing, in px of the image. */
 export type Sizes = Record<string, [number, number]>;
@@ -92,18 +92,23 @@ export function makeHead(model: Model, head: Sprite, sizes: Sizes) {
 }
 
 /**
- * Fits pupils and brows to the art: pupils look about a quarter of their height each way and go inside the open eyes
- * drawn around them, which then clip them; brows lift by 3% of the head (15 px with no head).
+ * Fits pupils and brows to the art: pupils go inside the open eyes drawn around them (in the same pose), which then
+ * clip them, and look about a sixth of the eye's height sideways (a quarter of their own height with no eye); brows
+ * lift by 3% of the head (15 px with no head). Returns the eye that clips the pupils, if any.
  */
 export function fitFace(model: Model, s: Sprite, sizes: Sizes) {
-  const h = (sizes[s.id]?.[1] ?? 0) * s.scale;
+  const px = (v: number, least: number) => Math.min(MAX_FACE_MOVE, Math.max(least, Math.round(v)));
+  let eye: Sprite | undefined;
   if (s.look) {
-    s.look = { x: Math.max(2, Math.round(0.25 * h)), y: Math.max(1, Math.round(0.12 * h)) };
     const b = boxOf(s, sizes);
-    const eye = model.sprites.find(e => e !== s && e.eyes === 'open' && !e.look && sizes[e.id] && !within(model, e.id, s.id) && (() => {
-      const o = boxOf(e, sizes);
-      return o.l <= b.l && o.t <= b.t && o.r >= b.r && o.b >= b.b;
-    })());
+    const around = (e: Sprite) => { const o = boxOf(e, sizes); return o.l <= b.l && o.t <= b.t && o.r >= b.r && o.b >= b.b; };
+    // the part a PSD clipping mask already put it in (eye-sized: not a whole head that clips its children), else an
+    // open eye around it
+    eye = model.sprites.find(e => e.id === s.parent && e.mask && sizes[e.id] && around(e) && boxOf(e, sizes).b - boxOf(e, sizes).t <= 3 * (b.b - b.t))
+      ?? model.sprites.find(e => e !== s && e.eyes === 'open' && !e.look && sizes[e.id] && e.show.some(p => s.show.includes(p)) && !within(model, e.id, s.id) && around(e));
+    // from the eye (a pupil is about 5/8 of its height): a stray pixel in the pupils' layer can't make them swing far
+    const h = eye ? (sizes[eye.id]?.[1] ?? 0) * eye.scale * 0.625 : (sizes[s.id]?.[1] ?? 0) * s.scale;
+    s.look = { x: px(0.25 * h, 2), y: px(0.12 * h, 1) };
     if (eye && !within(model, s.id, eye.id)) {
       s.parent = eye.id;
       eye.mask = true;
@@ -113,6 +118,7 @@ export function fitFace(model: Model, s: Sprite, sizes: Sizes) {
   }
   if (s.brow !== undefined) {
     const head = headFor(model, s);
-    s.brow = Math.round(head ? 0.03 * headSize(head, sizes) : 15) || 15;
+    s.brow = Math.min(MAX_FACE_MOVE, Math.round(head ? 0.03 * headSize(head, sizes) : 15) || 15);
   }
+  return eye;
 }

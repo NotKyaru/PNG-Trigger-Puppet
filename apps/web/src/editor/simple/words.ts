@@ -1,7 +1,7 @@
 // The simple screens speak in plain words: what an action is called, how a part shows, and the few
 // choices they offer. Pure functions on the model, unit-tested; every choice maps to the model's own fields.
 import { FIRE_ACTION, type Model, type Sprite } from '../../model/format';
-import { applyPreset, detectPreset, PRESETS, type PresetName } from '../rig/presets';
+import { applyPreset, detectPreset, maxAmount, PRESETS, type PresetName } from '../rig/presets';
 
 const NAMES: Record<string, string> = { reload: 'Reload', aim: 'Aim', [FIRE_ACTION]: 'Shoot' };
 
@@ -11,8 +11,25 @@ export function actionName(model: Model | null, a: string) {
   const costume = model?.states.find(s => s.action === a && s.mode === 'switch');
   if (costume) return `Wear "${costume.pose}"`;
   const part = model?.sprites.find(s => s.toggle === a);
-  if (part) return `Show/hide ${part.id}`;
+  if (model && part) return `Show/hide ${partName(model, part.id)}`;
   return a.replace(/[-_]+/g, ' ').replace(/^./, c => c.toUpperCase());
+}
+
+/** The pose a part's id starts with ("reload-hair" -> "reload"), '' if none: a PSD's parts are named after their pose group. */
+export const poseOf = (model: Model, id: string) => [...model.poses].sort((a, b) => b.length - a.length).find(p => id.startsWith(p + '-')) ?? '';
+
+/** A part's id as a name to show: no pose or number in front ("idle-07-back_hair" -> "Back hair"). */
+export function partName(model: Model, id: string) {
+  const pose = poseOf(model, id);
+  const name = (pose ? id.slice(pose.length + 1) : id).replace(/^\d+[-_]/, '').replace(/[-_]+/g, ' ').trim();
+  return name ? name[0].toUpperCase() + name.slice(1) : id;
+}
+
+/** The same part in the model's other poses (a multi-pose PSD: idle-hair, reload-hair, aim-hair). */
+export function twinsOf(model: Model, id: string) {
+  const pose = poseOf(model, id), rest = id.slice(pose.length + 1);
+  if (!pose) return [];
+  return model.sprites.filter(x => { const p = poseOf(model, x.id); return p && p !== pose && x.id.slice(p.length + 1) === rest; });
 }
 
 /** Whether you hold the key down for it, or just press it. */
@@ -102,15 +119,21 @@ export function toFront(model: Model, id: string, front: boolean) {
   s.z = front ? Math.max(...others) + 1 : Math.min(...others) - 1;
 }
 
+/** A validation problem as the simple screens say it: parts, not sprites. */
+export const plainProblem = (p: string) => p.replace(/\bsprite(s?)\b/g, 'part$1');
+
 /** Which of a few fixed values a setting has now ('' = something in between, set in Advanced). */
 export function pickOf<T extends string>(choices: Record<T, number>, value: number, close = 0.001): T | '' {
   return (Object.keys(choices) as T[]).find(k => Math.abs(choices[k] - value) < close) ?? '';
 }
 
+/** How much a part moves (Edit model): its preset's amount. Strong is capped where the preset can't go that far. */
+export const strengths = (name: PresetName) => ({ gentle: 0.5, normal: 1, strong: Math.min(1.5, maxAmount(name)) });
+
 /** Microphone: where talking starts (0..100 = -60..0 dB), by how loud the room is. */
 export const ROOM = { quiet: 35, normal: 50, noisy: 65 }; // normal = the default profile
 /** How high the model hops when you start talking (screen px). */
-export const HOP = { off: 0, little: 15, lot: 40 };
+export const HOP = { off: 0, little: 15, lot: 30 }; // lot = what imported models get
 /** How much the whole model leans with the mouse: the scale of the model's lean (default 40/25/3). */
 export const LEAN = { off: 0, little: 0.5, normal: 1, lot: 1.75 };
 /** How alive the model looks when nothing happens: model.motion.lively. Calm is the plain motion. */

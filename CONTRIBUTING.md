@@ -61,7 +61,9 @@ build, host tests and a vulnerable-package check on Windows, for every push and 
   `feat:`, `fix:`, `refactor:`, `perf:`, `test:`, `docs:`, `chore:`.
 - Before committing: `npm test` and `npm run check` in `apps/web`, `dotnet build` + `dotnet test`; after a host
   change, the smoke test against a test copy.
-- Version: `<Version>` in `apps/host/PNGTriggerPuppet.Host.csproj` (semantic versioning); tag releases `vX.Y.Z`.
+- Version: `<Version>` in `apps/host/PNGTriggerPuppet.Host.csproj` (semantic versioning), the same in
+  `apps/web/package.json`; tag releases `vX.Y.Z`. `release.ps1` refuses uncommitted changes and a version whose zip
+  is already in `release\`.
 
 ## Conventions already in the code
 
@@ -72,8 +74,9 @@ build, host tests and a vulnerable-package check on Windows, for every push and 
   components stay thin and call them.
 - **Validation at the boundaries**: `loadModel` / `loadProfile` (`model/format.ts`) check every file the pages read;
   the host checks names, origins and formats on every write (`Server.cs`).
-- **Files carry a format and a version** (`png-trigger-puppet/model`, version 3). Only the current version is read:
-  change the format by converting existing files, not with upgrade code.
+- **Files carry a format and a version** (`png-trigger-puppet/model`, version 4). Saves write 4; version 3 is read
+  too, being version 4 without the 2.0 fields (they all have defaults). Anything else is refused: change the format
+  by converting existing files, not with upgrade code.
 - **Writes are atomic** in the host (`WriteFile`: write a temp file, then swap).
 - **Deletes go to the Recycle Bin**, never permanent.
 - **Plain-words UI**: the basic screens use choices, not numbers; exact controls live in Advanced.
@@ -90,7 +93,7 @@ build, host tests and a vulnerable-package check on Windows, for every push and 
 2. `apps/web/src/editor/<format>Import.ts`: reads the file, draws the pixels, returns a `.puppet` blob, like
    `psdImport.ts`.
 3. `apps/web/src/editor/modelFiles.ts`: add the extension to `accept` and a branch in `importFile()`.
-4. Docs: README ("Making a model"), `docs/editor.md` and the Advanced guide (`editor/Help.svelte`).
+4. Docs: README ("Making a model"), `docs/editor.md` and the Help page (`editor/Help.svelte`).
 
 ### A new action or pose rule
 
@@ -124,7 +127,7 @@ build, host tests and a vulnerable-package check on Windows, for every push and 
 | `apps/web/src/model` | file formats: types, validation, PSD / PNGTuber Plus / PNG conversion. Unit-tested |
 | `apps/web/src/render` | draws a model with WebGL (PixiJS): used by the OBS page, the preview and the Rig editor |
 | `apps/web/src/overlay` | the model page OBS shows (also the panel's live preview) |
-| `apps/web/src/editor` | the control panel (Svelte): `editor/simple` the basic screens (main screen, Edit model, Guide), `editor/panels` the Advanced panel, `editor/rig` the Rig editor, `Help.svelte` the Advanced guide |
+| `apps/web/src/editor` | the control panel (Svelte): `editor/simple` the basic screens (main screen, Edit model, Guide), `editor/panels` the Advanced panel, `editor/rig` the Rig editor, `Help.svelte` the Help page |
 | `apps/web/src/test` | test data: a real model's rig (`meddy.model.json`, no artwork) the unit tests read |
 | `models/` | your own model files, kept out of the repository |
 | `profiles/default.json` | default keybinds, baked into the .exe |

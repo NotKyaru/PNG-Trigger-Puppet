@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { meddy } from '../test/meddy';
 import { loadModel, loadProfile, newSprite, type Key, type Model, type Profile, type Sprite } from '../model/format';
-import { apply, Engine, fit, GRID, mul, sampleKeys, turnAt, type Frame, type Input, type Mat } from './engine';
+import { maxAmount, presetPhysics, PRESETS, type PresetName } from '../editor/rig/presets';
+import { apply, Engine, fit, GRID, mul, sampleKeys, streamView, turnAt, type Frame, type Input, type Mat } from './engine';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 
@@ -81,6 +82,15 @@ describe('pose rules', () => {
     expect(s.step().state).toBe('idle');
     s.tap('reload');
     expect(s.step().state).toBe('reload'); // real presses after that still count
+  });
+
+  it('after a stream restart, the first mouse position is a baseline too: no lurch', () => {
+    model.motion.lively = 0;
+    s = new Script(new Engine(model, profile, () => 0.5)); s.step();
+    s.engine.resetInput(); // the overlay calls this on the new stream's first input
+    s.input = { ...s.input, x: -250000, y: 40000 }; // the restarted host counts from zero, far from the old stream's last
+    expect(Math.abs(s.step().body.tx)).toBeLessThan(1);
+    expect(Math.abs(s.run(300).body.tx)).toBeLessThan(1);
   });
 
   it('shows a forced pose for the preview buttons', () => {
@@ -234,6 +244,70 @@ describe('sprites', () => {
     expect(Math.abs(at(1000 / 30) - at(1000 / 144))).toBeLessThan(3);
   });
 
+  it('settles at every preset amount, 5% up: no spring rings itself apart or flips at its limit', () => {
+    const swinging = (Object.keys(PRESETS) as PresetName[]).filter(n => PRESETS[n].physics.drag);
+    for (const name of swinging) for (let a = 0.05; a <= maxAmount(name) + 1e-9; a += 0.05) {
+      const r = rig({ tail: { ...presetPhysics(name, a), wobble: { x: 0, y: 0, rot: 0, speed: 1 } } });
+      r.hold('aim').step();
+      r.move(300);
+      const f = r.run(3000);
+      expect(Object.values(f.sprites).every(sp => sp.m.every(Number.isFinite)), `${name} ${a}`).toBe(true);
+      expect(Math.abs(angle(f, 'tail') - angle(f, 'body')), `${name} ${a}`).toBeLessThan(0.5);
+    }
+  });
+
+  it('a spring knocked to NaN starts again where its part is, instead of vanishing', () => {
+    const r = rig({ tail: { drag: 0.5 } });
+    r.run(100);
+    r.engine.shove(NaN, 0);
+    const f = r.run(50);
+    expect(f.sprites.tail.m.every(Number.isFinite)).toBe(true);
+    expect(pivot(f, 'tail')[0]).toBeCloseTo(pivot(f, 'body')[0] + 200, 0);
+  });
+
+  it('a stretchy part keeps its shape across a shot at any frame rate: the kick jumps in one frame, no stretch flashes', () => {
+    for (const ms of [1000 / 60, 1000 / 144]) {
+      const r = rig({ head: { squash: 0.25 } });
+      r.hold('aim').run(500);
+      r.hold('fire');
+      let most = 0;
+      for (let t = 0; t < 300; t += ms) {
+        const m = r.step(ms).sprites.head.m;
+        most = Math.max(most, Math.abs(Math.hypot(m[2], m[3]) / Math.hypot(m[0], m[1]) - 1)); // height / width
+      }
+      expect(most).toBeLessThan(0.06); // a raw one-frame speed made it 1.15 at 60 fps, 1.36 at 144
+    }
+  });
+
+  it('hiding a part hides the parts that follow it (a hat\'s feather, an open mouth\'s tongue); poses stay per part', () => {
+    const hat = rig({ hat: { toggle: 'hat' }, tail: { parent: 'hat' } }); // the tail as the hat's feather
+    hat.tap('hat');
+    expect(hat.step().sprites.tail.visible).toBe(false);
+    const mouth = rig({ head: { talk: 'talking' } }); // the hat as the open mouth's tongue
+    expect(mouth.step().sprites.hat.visible).toBe(false);
+    mouth.input = { ...mouth.input, mic: 80 };
+    expect(mouth.step().sprites.hat.visible).toBe(true);
+    const pose = rig({ head: { show: ['aim'] } });
+    expect(pose.step().sprites.hat.visible).toBe(true);
+  });
+
+  it('moves for the stream, not the view: every view passes the scale of the 1000x1200 source the app asks for', () => {
+    const fitAt = (px: number, w = 1000, h = 1000) => Math.min((px / 1.2) * 0.9 / w, (px * 0.9) / h); // the overlay's fit in a 1000x1200-shaped source, 5% margin
+    expect(streamView({ w: 1000, h: 1000 })).toBeCloseTo(fitAt(1200), 12); // OBS at that size moves exactly as before
+    expect(streamView({ w: 3181, h: 4189 })).toBeCloseTo(fitAt(1200, 3181, 4189), 12); // Meddy too
+    // a 300 px preview passes the same: the same canvas motion, drawn smaller (it used to swing 3.6x as far)
+    const swing = (view: number) => {
+      const r = rig({ tail: { drag: 0.6, rotDrag: 3, rotLimit: 30 } });
+      r.hold('aim').step();
+      r.move(300);
+      let f = r.step();
+      for (let i = 0; i < 10; i++) f = r.engine.update((r.now += 16), r.input, null, view);
+      return angle(f, 'tail') - angle(f, 'body');
+    };
+    expect(swing(streamView({ w: 1000, h: 1000 }))).toBeCloseTo(swing(fitAt(1200)), 9);
+    expect(Math.abs(swing(fitAt(300)))).toBeGreaterThan(Math.abs(swing(fitAt(1200))) * 2);
+  });
+
   it('shows sprites by pose, while an action is held, and by hotkey', () => {
     const r = rig();
     let f = r.step();
@@ -324,6 +398,14 @@ describe('keyframes', () => {
     f = r.run(1500);
     expect(f.state).toBe('idle');
     expect(f.sprites.tail.alpha).toBe(1);
+  });
+
+  it('a press lasts until its last key, even one past its length, instead of being cut off', () => {
+    const r = rig();
+    (r.engine as unknown as { model: Model }).model.states[0].keys = { tail: [k(1800, 0, 100)] }; // reload: 1500 ms long
+    r.tap('reload');
+    expect(r.run(1700).state).toBe('reload');
+    expect(r.run(200).state).toBe('idle');
   });
 
   it('the editor can show any moment while everything else holds still', () => {
@@ -447,12 +529,21 @@ describe('alive while idle', () => {
     r.hold('aim');
     expect(states(8000)).toEqual(new Set(['aim'])); // it waits while aiming
   });
+
+  it('an idle extra with no length never flashes its pose', () => {
+    const r = rig();
+    const model = (r.engine as unknown as { model: Model }).model;
+    model.states.splice(2, 0, { id: 'yawn', pose: 'reload', mode: 'press', every: 2, durationMs: 0, lingerMs: 0, recoil: false, bob: false, lean: 0.35 });
+    const poses = new Set<string>();
+    for (let t = 0; t < 8000; t += 16) poses.add(r.step(16).pose);
+    expect(poses).toEqual(new Set(['idle']));
+  });
 });
 
 describe('PNGTuber-style: microphone, eyes, costumes', () => {
   it('talking parts show while the mic is above the threshold (and a moment after), quiet ones otherwise', () => {
-    const r = rig({ head: { talk: 'talking' }, hat: { talk: 'quiet' } });
-    const vis = () => { const f = r.step(16); return [f.sprites.head.visible, f.sprites.hat.visible, f.talking]; };
+    const r = rig({ tail: { talk: 'talking' }, stickers: { talk: 'quiet' } }); // side by side: a part hidden hides its children too
+    const vis = () => { const f = r.step(16); return [f.sprites.tail.visible, f.sprites.stickers.visible, f.talking]; };
     expect(vis()).toEqual([false, true, false]);
     r.input = { ...r.input, mic: 80 }; // threshold 50
     expect(vis()).toEqual([true, false, true]);
@@ -476,9 +567,9 @@ describe('PNGTuber-style: microphone, eyes, costumes', () => {
   });
 
   it('open and closed eyes swap together when the model blinks', () => {
-    const r = rig({ head: { eyes: 'open' }, hat: { eyes: 'closed' } });
+    const r = rig({ tail: { eyes: 'open' }, stickers: { eyes: 'closed' } });
     const seen = new Set<string>();
-    for (let t = 0; t < 6000; t += 16) { const f = r.step(16); seen.add(`${f.sprites.head.visible}${f.sprites.hat.visible}`); }
+    for (let t = 0; t < 6000; t += 16) { const f = r.step(16); seen.add(`${f.sprites.tail.visible}${f.sprites.stickers.visible}`); }
     expect(seen).toEqual(new Set(['truefalse', 'falsetrue'])); // never both, never neither
   });
 
@@ -497,6 +588,24 @@ describe('PNGTuber-style: microphone, eyes, costumes', () => {
     expect(r.step().pose).toBe('reload');
     r.tap('costume-1');
     expect(r.step().pose).toBe('idle');
+  });
+
+  it('a saved model keeps the costume and hotkey parts as they are; ones it lost start over', () => {
+    const r = rig();
+    const model = (r.engine as unknown as { model: Model }).model;
+    model.states.splice(model.states.length - 1, 0, { id: 'maid', pose: 'reload', action: 'maid', mode: 'switch', durationMs: 0, lingerMs: 0, recoil: false, bob: false, lean: 0.35 });
+    r.tap('maid').tap('stickers');
+    expect(r.step()).toMatchObject({ pose: 'reload', sprites: { stickers: { visible: false } } });
+    const saved = structuredClone(model);
+    r.engine.setModel(saved, profile); // the overlay, after a save on stream
+    expect(r.step()).toMatchObject({ pose: 'reload', sprites: { stickers: { visible: false } } });
+    const lost = structuredClone(saved);
+    lost.states = lost.states.filter(s => s.id !== 'maid');
+    delete lost.sprites.find(s => s.id === 'stickers')!.toggle;
+    r.engine.setModel(lost, profile);
+    r.step();
+    r.engine.setModel(saved, profile); // back again: as new, not as left
+    expect(r.step()).toMatchObject({ pose: 'idle', sprites: { stickers: { visible: true } } });
   });
 
   it('an action can show its own pose in a costume', () => {
@@ -574,6 +683,14 @@ describe('3D turn', () => {
     expect(still(r).sprites.hat.m).toEqual(still(plain).sprites.hat.m);
     for (const x of [plain, depthOnly]) { x.hold('aim').step(); x.move(300); }
     expect(depthOnly.step().sprites.hat.m).toEqual(plain.step().sprites.hat.m);
+  });
+
+  it('a depth at or past the focal length neither shrinks a part to a point nor flips it', () => {
+    for (const z of [450, 600, 5000, -5000]) {
+      const M = turnAt([0, 0], z, 20, 10, 450), det = M[0] * M[3] - M[1] * M[2];
+      expect(det, `depth ${z}`).toBeGreaterThan(0.5);
+      expect(det, `depth ${z}`).toBeLessThan(2);
+    }
   });
 
   it('a head that turns still moves with the body, and so do the parts on it', () => {

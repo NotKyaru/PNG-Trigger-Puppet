@@ -66,7 +66,20 @@ describe('planPngtuber', () => {
     expect(parts.find(p => p.id === 'fire')?.frames).toBe(4);
     expect(by['on-old'].parent).toBeUndefined(); // its parent was left out
     expect(warnings.join('\n')).toMatch(/old\.png.*left out/);
+    // in the simple screens' words: the Keys menu, where costumes read Wear "<pose>"
+    expect(warnings).toContain('Costumes become poses: pick a key for each in Keys (Wear "idle", Wear "costume-2"; PNGTuber Plus used the keys 1 to 0)');
+    expect(warnings).toContain('fire showed and hid with "F": pick its key in Keys (Show/hide fire)');
     expect(loadModel(JSON.parse(JSON.stringify(model)))).toEqual(model);
+  });
+
+  it('keeps a wide sprite sheet whose frames fit, and ids to 40 characters', () => {
+    const sheet = planPngtuber({ 0: sprite(1, 'body.png'), 1: sprite(2, 'blink.png', { frames: 10, imageData: png(10000, 1000), animSpeed: 30 }) }, 'x');
+    expect(sheet.model.sprites.map(s => s.id)).toEqual(['body', 'blink']);
+    const long = 'my_character_hair_front_strand_left_side_final.png';
+    const twins = planPngtuber({ 0: sprite(1, 'a/' + long), 1: sprite(2, 'b/' + long), 2: sprite(3, '目.png') }, 'x');
+    expect(twins.model.sprites.map(s => s.id.length <= 40)).toEqual([true, true, true]);
+    expect(twins.model.sprites[2].id).toBe('part-3'); // no letters: its place in the file
+    expect(() => loadModel(JSON.parse(JSON.stringify(twins.model)))).not.toThrow();
   });
 
   it('refuses files that are not PNGTuber Plus models', () => {

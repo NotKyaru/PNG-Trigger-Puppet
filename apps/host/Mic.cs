@@ -5,7 +5,7 @@ namespace PNGTriggerPuppet;
 // Loudness of a microphone (the one the profile names, else the Windows default), for parts that show only while you talk. The pages get the level
 // (0..100 = -60..0 dB) and decide "talking" against the profile's threshold; nothing is recorded or kept.
 // The microphone is only open while the profile turns it on.
-static class Mic
+static partial class Mic
 {
     public static volatile int Level;
     static readonly object Gate = new();
@@ -21,6 +21,35 @@ static class Mic
         for (int i = 0; i < count; i++)
             if (waveInGetDevCapsW((nint)i, out var caps, (uint)Marshal.SizeOf<WAVEINCAPSW>()) == 0) names.Add(caps.szPname);
         return [.. names];
+    }
+
+    /** Whether two names are the same microphone: Windows cuts names at 31 characters and renumbers USB mics ("(2- Mic)" → "(3- Mic)"). */
+    internal static bool SameDevice(string a, string b)
+    {
+        if (a.Length > 31) a = a[..31];
+        if (b.Length > 31) b = b[..31];
+        if (a == b) return true;
+        string na = Renumbered().Replace(a, "("), nb = Renumbered().Replace(b, "(");
+        if (na.Length > nb.Length) (na, nb, a) = (nb, na, b); // na: the shorter one, a: its full name
+        return na == nb || (a.Length == 31 && nb.StartsWith(na)); // a cut name only knows its start
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\(\d+- ")]
+    private static partial System.Text.RegularExpressions.Regex Renumbered();
+
+    /** Index of the named microphone in Devices(): the exact name first, else a renumbered or cut one; -1 = not plugged in. */
+    static int Find(string[] names, string name)
+    {
+        int i = Array.IndexOf(names, name);
+        return i >= 0 ? i : Array.FindIndex(names, n => SameDevice(n, name));
+    }
+
+    /** True while the profile names a microphone that isn't plugged in (the Windows default one is used meanwhile). */
+    public static bool Missing()
+    {
+        string? dev;
+        lock (Gate) dev = device;
+        return dev != null && Find(Devices(), dev) < 0;
     }
 
     public static void Enable(bool on, string? name)
@@ -58,8 +87,10 @@ static class Mic
 
     static void Capture(string? dev)
     {
-        // a named device that isn't plugged in: the default one, rather than nothing
-        uint id = dev != null && Array.IndexOf(Devices(), dev) is >= 0 and var found ? (uint)found : WAVE_MAPPER;
+        // a named device that isn't plugged in: the default one, rather than nothing (and switch once it's back)
+        int found = dev == null ? -1 : Find(Devices(), dev);
+        bool fallback = dev != null && found < 0;
+        uint id = found >= 0 ? (uint)found : WAVE_MAPPER;
         var fmt = new WAVEFORMATEX { wFormatTag = 1, nChannels = 1, nSamplesPerSec = Rate, nAvgBytesPerSec = Rate * 2, nBlockAlign = 2, wBitsPerSample = 16 };
         Check(waveInOpen(out nint h, id, ref fmt, 0, 0, 0), "no microphone could be opened");
         int size = Marshal.SizeOf<WAVEHDR>();
@@ -76,11 +107,23 @@ static class Mic
             }
             Check(waveInStart(h), "could not start the microphone");
             var samples = new short[BufBytes / 2];
+            // the first buffer gets a few seconds: a Bluetooth headset switches modes before any sound flows
+            long lastLook = Environment.TickCount64, lastBuffer = lastLook + 4000;
             while (Wanted(dev)) // a new device or off: close this one
             {
+                long now = Environment.TickCount64;
+                // a working mic hands back a buffer every 50 ms, silence too: none for a second means it's gone
+                // (unplugged, taken by an exclusive app), and the last level would hold the mouth open
+                if (now - lastBuffer > 1000) throw new InvalidOperationException("the microphone stopped sending sound");
+                if (fallback && now - lastLook > 2000)
+                {
+                    lastLook = now;
+                    if (Find(Devices(), dev!) >= 0) return; // the chosen one is plugged in again: reopen with it
+                }
                 foreach (var hdr in headers)
                 {
                     if ((Marshal.ReadInt32(hdr, flagsAt) & WHDR_DONE) == 0) continue;
+                    lastBuffer = Environment.TickCount64;
                     int n = Marshal.ReadInt32(hdr, recordedAt) / 2;
                     Marshal.Copy(Marshal.ReadIntPtr(hdr), samples, 0, n);
                     double sum = 0;

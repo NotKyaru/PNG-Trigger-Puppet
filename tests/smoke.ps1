@@ -41,7 +41,7 @@ $state = Text (Request GET '/api/state') | ConvertFrom-Json
 $startModel = $state.active.model
 Check "state lists the active model ($startModel)" ($state.models.id -contains $startModel)
 $model = Text (Request GET '/model/model.json') | ConvertFrom-Json
-Check 'model.json has format + version 3' ($model.format -eq 'png-trigger-puppet/model' -and $model.version -eq 3)
+Check 'model.json has format + version 3 or 4' ($model.format -eq 'png-trigger-puppet/model' -and $model.version -in 3, 4) # 3: the seed above, never re-saved
 Check 'profile.json has keys' ((Text (Request GET '/profile.json') | ConvertFrom-Json).keys.reload -gt 0)
 
 # write protection and validation

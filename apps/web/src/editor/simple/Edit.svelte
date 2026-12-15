@@ -13,9 +13,7 @@
   import Choice from './Choice.svelte';
   import Tip from './Tip.svelte';
   import TryIt from './TryIt.svelte';
-  import { pickOf, setPartType, setShowWhen, showWhen, toFront } from './words';
-
-  const STRENGTH = { gentle: 0.5, normal: 1, strong: 1.5 };
+  import { partName, pickOf, plainProblem, setPartType, setShowWhen, showWhen, strengths, toFront } from './words';
 
   let pose = $state(app.model?.poses.includes(app.live.pose) ? app.live.pose : app.model?.poses[0] ?? '');
   let trying = $state(false);
@@ -87,9 +85,9 @@
           <div class="part-row" class:on={x.id === app.sprite} class:hidden={!x.show.includes(pose)}>
             <button class="part-pick" style="padding-left: {8 + depth * 12}px" onclick={() => (app.sprite = x.id)}>
               <span class="part-icon"><svg viewBox="0 0 24 24" aria-hidden="true">{@html typeIcon(x)}</svg></span>
-              <span class="part-name"><b>{x.id}</b><small>{typeLabel(x)}</small></span>
+              <span class="part-name"><b>{partName(model, x.id)}</b><small>{typeLabel(x)}</small></span>
             </button>
-            <button class="eye" aria-pressed={x.show.includes(pose)} aria-label="Show {x.id} in {pose}" title={x.show.includes(pose) ? `Shown in "${pose}": click to hide it in this pose` : `Hidden in "${pose}": click to show it`} onclick={() => toggleShow(x)}>
+            <button class="eye" aria-pressed={x.show.includes(pose)} aria-label="Show {partName(model, x.id)} in {pose}" title={x.show.includes(pose) ? `Shown in "${pose}": click to hide it in this pose` : `Hidden in "${pose}": click to show it`} onclick={() => toggleShow(x)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="3" />{#if !x.show.includes(pose)}<line x1="4" y1="20" x2="20" y2="4" />{/if}</svg>
             </button>
           </div>
@@ -99,9 +97,9 @@
   {/if}
 
   {#if s && !trying}
-    <aside class="part-card float" style={cardAt} aria-label="Part {s.id}">
+    <aside class="part-card float" style={cardAt} aria-label="Part {partName(model, s.id)}">
       <button class="close" aria-label="Close" onclick={() => (app.sprite = '')}>✕</button>
-      <h3>{s.id}</h3>
+      <h3>{partName(model, s.id)}</h3>
 
       <h4>How does it move?</h4>
       <div class="type-grid">
@@ -114,16 +112,19 @@
       {#if !preset}
         <p class="note">Fine-tuned in Advanced. Picking one here starts it over.</p>
       {:else if preset.name !== 'none'}
+        {@const strength = strengths(preset.name)}
         <p class="note">{PRESETS[preset.name].hint}.</p>
-        <Choice label="How much it moves" value={pickOf(STRENGTH, preset.amount, 0.03)} onpick={v => applyPreset(s, preset.name, Math.min(STRENGTH[v], maxAmount(preset.name)))}
+        <p class="choice-label">How much it moves</p>
+        <Choice label="How much it moves" value={pickOf(strength, preset.amount, 0.03)} onpick={v => applyPreset(s, preset.name, strength[v])}
           options={[{ id: 'gentle', label: 'Gentle' }, { id: 'normal', label: 'Normal' }, { id: 'strong', label: 'Strong' }]} />
         {#if canBend(preset.name)}
+          <p class="choice-label">Bends along its length</p>
           <Choice label="Bends along its length" value={s.bend ? 'bendy' : 'stiff'} onpick={v => { if (v === 'bendy') s.bend = BEND[preset.name] ?? 0.8; else delete s.bend; }}
             options={[{ id: 'stiff', label: 'Stiff' }, { id: 'bendy', label: 'Bendy' }]} />
         {/if}
         <div class="row-buttons">
           <button class:on={placing} aria-pressed={placing} onclick={() => (placing = !placing)}>{placing ? 'Now click where it hangs from' : 'Set where it hangs from'}</button>
-          {#if s.origin}<button onclick={() => delete s.origin} title="Back to the middle of the part">Middle</button>{/if}
+          {#if s.origin}<button onclick={() => delete s.origin} title="It hangs from the middle of the part again">Back to the middle</button>{/if}
         </div>
       {/if}
 
@@ -141,7 +142,8 @@
       {#if s.turn}
         <h4>Turns in 3D</h4>
         <p class="note">This is the head: it turns with your mouse and looks around now and then. The parts on it slide by where they are on it.</p>
-        <Choice label="Its shape" value={s.turn.curve ? 'round' : 'flat'} onpick={v => { if (v === 'round') s.turn!.curve = 1; else delete s.turn!.curve; }}
+        <p class="choice-label">Head shape</p>
+        <Choice label="Head shape" value={s.turn.curve ? 'round' : 'flat'} onpick={v => { if (v === 'round') s.turn!.curve = 1; else delete s.turn!.curve; }}
           options={[{ id: 'flat', label: 'Flat' }, { id: 'round', label: 'Round' }]} />
         <p class="note">Round: the face moves more than the outline as it turns, like a real head.</p>
         <div class="row-buttons"><button onclick={() => delete s.turn}>It isn't the head</button></div>
@@ -174,15 +176,15 @@
 
   {#if problems().length}
     <div class="problems-card float" role="alert">
-      <b>Can't save yet:</b>
-      <ul>{#each problems() as p (p)}<li>{p}</li>{/each}</ul>
+      <b>Something in this model needs fixing in Advanced:</b>
+      <ul>{#each problems() as p, i (i)}<li>{plainProblem(p)}</li>{/each}</ul>
       <button onclick={() => setAdvanced(true)}>Open Advanced to fix it</button>
     </div>
   {/if}
 
   {#if trying}
     <TryIt bind:input={fake}>
-      <label class="check-inline"><input type="checkbox" bind:checked={live} /> My keyboard</label>
+      <label class="check-inline"><input type="checkbox" bind:checked={live} /> My keyboard and mouse</label>
       <button class="pill" onclick={() => startTrying(false)}>Done</button>
     </TryIt>
   {:else}
